@@ -334,7 +334,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     progress_bar = st.progress(0)
     status_text = st.empty()
     total = len(datos_edicion)
-    grupo_actual = None  # ← Para saber cuándo cambia el grupo
+    grupo_actual = None
     
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
@@ -359,22 +359,27 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             img = recortar_para_video(img)
             
             # ========================================
-            # ZOOM INTELIGENTE: SOLO cuando CAMBIA DE GRUPO (NUEVA IMAGEN)
+            # ZOOM INTELIGENTE: SOLO cuando CAMBIA DE GRUPO
+            # IGUAL QUE EN editor.py
             # ========================================
             grupo_id = d.get('grupo', idx + 1)
             aplicar_zoom = False
             
             if zoom_inteligente:
-                # ✅ CORRECTO: Zoom SOLO cuando cambia de grupo
+                # ✅ Zoom SOLO cuando cambia de grupo (nueva imagen)
                 if grupo_actual is None or grupo_actual != grupo_id:
                     aplicar_zoom = True
                     grupo_actual = grupo_id
                 else:
-                    aplicar_zoom = False  # Mismo grupo, sin zoom
+                    aplicar_zoom = False  # Mismo grupo = misma imagen = sin zoom
             else:
                 aplicar_zoom = True
             
             if aplicar_zoom:
+                # Debug: Mostrar qué clip tiene zoom
+                if idx < 3:
+                    st.info(f"🔍 Zoom aplicado en clip #{idx+1} (grupo {grupo_id})")
+                
                 img_array = np.array(img)
                 alto, ancho = img_array.shape[:2]
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
