@@ -360,6 +360,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             img = recortar_para_video(img)
             
             # ZOOM INTELIGENTE: SOLO en el PRIMER clip de cada grupo
+            # Usando la misma lógica que editor.py
             nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
             grupo_id = d.get('grupo', idx + 1)
             aplicar_zoom = False
@@ -380,11 +381,16 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
                 tipo_zoom_clip = d.get('tipo_zoom', tipo_zoom)
                 
+                # ZOOM INVERSO: empieza con zoom y termina en tamaño normal
+                # Igual que en editor.py: "tipo_zoom": "Inverso"
                 if tipo_zoom_clip == "Inverso":
+                    # Zoom de entrada (la imagen empieza con zoom)
                     zoom_actual = zoom_entrada_clip
                 else:
+                    # Zoom normal (la imagen termina con zoom)
                     zoom_actual = 1.0 + (zoom_entrada_clip - 1.0) * 0.5
                 
+                # Aplicar zoom con scipy.ndimage
                 img_zoom = scipy.ndimage.zoom(img_array, (zoom_actual, zoom_actual, 1), order=1)
                 alto_zoom, ancho_zoom = img_zoom.shape[:2]
                 inicio_y = (alto_zoom - alto) // 2
