@@ -2308,12 +2308,18 @@ if __name__ == "__main__":
     app = EditorApp()
     app.mainloop()
 === ESTRUCTURA ===
-total 261
-drwxr-xr-x 1 Soledad 197121      0 ago.  1 11:56 ./
+total 284
+drwxr-xr-x 1 Soledad 197121      0 ago.  3 21:42 ./
 drwxr-xr-x 1 Soledad 197121      0 jul. 29 19:55 ../
-drwxr-xr-x 1 Soledad 197121      0 jul. 17 11:42 .venv/
+drwxr-xr-x 1 Soledad 197121      0 ago.  1 12:06 .git/
+-rw-r--r-- 1 Soledad 197121    486 ago.  3 21:41 .gitignore
+drwxr-xr-x 1 Soledad 197121      0 ago.  3 21:27 .venv/
+-rw-r--r-- 1 Soledad 197121  12155 ago.  3 21:14 app.py
 -rw-r--r-- 1 Soledad 197121 106519 jul. 30 19:30 editor.py
 -rw-r--r-- 1 Soledad 197121     53 jul. 17 00:18 gemini_api_key.txt
 drwxr-xr-x 1 Soledad 197121      0 jul. 30 19:41 imagenes_generadas/
+-rw-r--r-- 1 Soledad 197121   1234 ago.  3 21:42 Licencia
 drwxr-xr-x 1 Soledad 197121      0 jul. 18 18:54 prompts_exportados/
--rw-r--r-- 1 Soledad 197121 106586 ago.  1 11:56 proyecto_completo.txt
+-rw-r--r-- 1 Soledad 197121 106586 ago.  3 21:53 proyecto_completo.txt
+-rw-r--r-- 1 Soledad 197121    550 ago.  3 21:41 README.md
+-rw-r--r-- 1 Soledad 197121    157 ago.  3 21:34 requirements.txt

@@ -1,0 +1,42 @@
+
+---
+
+## 🚀 CÓMO USAR ESTO EN STREAMLIT CLOUD
+
+### **Paso 1: Crear repositorio en GitHub**
+1. Crea un nuevo repositorio (ej: `editor-pro-streamlit`)
+2. Sube los 4 archivos: `app.py`, `requirements.txt`, `.gitignore`, `README.md`
+
+### **Paso 2: Desplegar en Streamlit Cloud**
+1. Ve a [share.streamlit.io](https://share.streamlit.io)
+2. Haz clic en "New app"
+3. Conecta tu GitHub
+4. Selecciona el repositorio y rama
+5. ¡Haz clic en "Deploy"!
+
+**URL de tu app:** `https://tu-usuario-editor-pro-streamlit.streamlit.app`
+
+### **Paso 3: Usar desde el celular**
+1. Abre la URL en el navegador de tu celular
+2. Sube tus archivos
+3. ¡Genera el video!
+
+---
+
+## ⚡ TIPS IMPORTANTES
+
+| Consejo | Detalle |
+|---------|---------|
+| **Tamaño de archivos** | Streamlit Cloud acepta hasta 200MB por archivo |
+| **Modelo Whisper** | La primera vez descargará ~140MB, puede tardar |
+| **Tiempo de procesamiento** | Depende del audio y cantidad de clips |
+| **Sesión** | Se cierra si la pestaña se cierra o se inactiva por mucho tiempo |
+
+---
+
+## 🔧 SOLUCIÓN DE PROBLEMAS
+
+### **Error: Modelo no encontrado**
+```bash
+# El modelo se descarga automáticamente la primera vez
+# Puede tardar unos minutos

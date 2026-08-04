@@ -4,3 +4,47 @@ prompts_exportados/
 gemini_api_key.txt
 editor_config.json
 __pycache__/
+
+
+# .gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Entornos virtuales
+venv/
+env/
+ENV/
+.venv/
+
+# Archivos temporales
+temp/
+tmp/
+*.tmp
+*.temp
+
+# Video y audio
+*.mp4
+*.mp3
+*.wav
+*.avi
+*.mov
+
+# Imágenes generadas
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# Archivos de proyecto
+*.json
+*.log
+*.txt
+
+# Streamlit
+.streamlit/
+*.streamlit
