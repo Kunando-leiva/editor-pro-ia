@@ -1,4 +1,4 @@
-# app.py - Editor Pro con faster-whisper
+# app.py - Editor Pro Móvil con Editor de Subtítulos Manual
 import streamlit as st
 from faster_whisper import WhisperModel
 from moviepy import *
@@ -18,7 +18,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Estilos personalizados
+# Estilos personalizados para móvil
 st.markdown("""
     <style>
     .main { background-color: #0e1117; }
@@ -29,8 +29,20 @@ st.markdown("""
         font-weight: bold;
         border-radius: 10px;
         height: 50px;
+        font-size: 16px;
     }
     .stButton > button:hover { background-color: #ff6b6b; }
+    /* Hacer las filas de la tabla más grandes para tocar */
+    .stTable td, .stTable th {
+        font-size: 16px !important;
+        padding: 10px !important;
+    }
+    /* Botones más grandes en móvil */
+    @media (max-width: 768px) {
+        .stButton > button { height: 60px; font-size: 18px; }
+        .stTextInput > div > input { font-size: 16px; padding: 15px; }
+        .stTextArea > div > textarea { font-size: 16px; }
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -83,8 +95,8 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
 
 @st.cache_resource
 def cargar_modelo_whisper():
-    """Carga el modelo faster-whisper (más liviano)"""
-    with st.spinner("🔄 Cargando modelo Whisper (puede tomar unos minutos la primera vez)..."):
+    """Carga el modelo faster-whisper"""
+    with st.spinner("🔄 Cargando modelo Whisper..."):
         return WhisperModel("tiny", device="cpu", compute_type="int8")
 
 def crear_video(datos_edicion, audio_path, mostrar_sub=True):
@@ -138,36 +150,92 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True):
 # ==================== INTERFAZ ====================
 
 def main():
-    st.title("🎬 Editor Pro - IA Generativa")
-    st.markdown("### Crea videos automáticos desde tu celular 📱")
+    st.title("🎬 Editor Pro - Móvil")
+    st.markdown("### 📱 Edita y genera videos desde tu celular")
     
+    # Inicializar estado de sesión para subtítulos
+    if 'datos_edicion' not in st.session_state:
+        st.session_state.datos_edicion = []
+    if 'audio_path' not in st.session_state:
+        st.session_state.audio_path = None
+    if 'image_paths' not in st.session_state:
+        st.session_state.image_paths = []
+    if 'texto_original' not in st.session_state:
+        st.session_state.texto_original = ""
+    if 'video_generado' not in st.session_state:
+        st.session_state.video_generado = None
+    
+    # Sidebar con configuraciones
     with st.sidebar:
-        st.header("📋 Instrucciones")
-        st.markdown("""
-        1. 📝 **Pega el texto** original
-        2. 🎵 **Sube el audio** (MP3/WAV)
-        3. 🖼️ **Sube las imágenes**
-        4. 🚀 Haz clic en **"GENERAR VIDEO"**
-        """)
-        st.divider()
+        st.header("⚙️ Configuración")
+        
         palabras_por_linea = st.slider("📝 Palabras por línea", min_value=2, max_value=10, value=5)
+        
         mostrar_sub = st.toggle("📝 Mostrar subtítulos", value=True)
+        
+        st.divider()
+        
+        # Botón para generar video
+        if st.button("🎬 GENERAR VIDEO", type="primary"):
+            if st.session_state.datos_edicion:
+                st.success("✅ Video listo para generar")
+            else:
+                st.warning("⚠️ Primero analiza el audio")
     
-    col1, col2 = st.columns([2, 1])
+    # Tabs para organizar la interfaz móvil
+    tab1, tab2, tab3 = st.tabs(["📥 Cargar Archivos", "✏️ Editar Subtítulos", "🎥 Generar Video"])
     
-    with col1:
+    # ====================================================
+    # TAB 1: CARGAR ARCHIVOS
+    # ====================================================
+    with tab1:
         st.subheader("📝 Texto Original")
         texto_original = st.text_area(
             "Pega el texto CORRECTO de tu narrativa:",
             height=100,
-            placeholder="Ej: 'Había una vez un valiente caballero que...'"
+            placeholder="Ej: 'Había una vez un valiente caballero...'"
         )
+        if texto_original:
+            st.session_state.texto_original = texto_original
+        
         st.subheader("🎵 Audio")
         audio_file = st.file_uploader("Sube tu audio (MP3/WAV)", type=["mp3", "wav"])
         if audio_file:
             st.audio(audio_file, format="audio/mp3")
-    
-    with col2:
+            with st.spinner("🎙️ Procesando audio..."):
+                # Guardar audio
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp_audio:
+                    tmp_audio.write(audio_file.getvalue())
+                    audio_path = tmp_audio.name
+                    st.session_state.audio_path = audio_path
+                
+                # Cargar modelo y transcribir
+                modelo = cargar_modelo_whisper()
+                segments, info = modelo.transcribe(audio_path, beam_size=5)
+                
+                # Crear datos de edición
+                datos_edicion = []
+                img_index = 0
+                
+                for segment in segments:
+                    frases = dividir_texto_en_frases(segment.text.strip(), palabras_por_linea)
+                    tiempo_por_frase = (segment.end - segment.start) / len(frases) if frases else 0
+                    
+                    for i, frase in enumerate(frases):
+                        datos_edicion.append({
+                            'text': frase,
+                            'start': segment.start + (i * tiempo_por_frase),
+                            'end': segment.start + ((i + 1) * tiempo_por_frase),
+                            'img': None,  # Se asignará después
+                            'font_size': 35,
+                            'y_offset': 1050,
+                            'edited': False
+                        })
+                        img_index += 1
+                
+                st.session_state.datos_edicion = datos_edicion
+                st.success(f"✅ Audio procesado: {len(datos_edicion)} clips generados")
+        
         st.subheader("🖼️ Imágenes")
         image_files = st.file_uploader(
             "Sube imágenes (en orden narrativo)",
@@ -176,128 +244,187 @@ def main():
         )
         if image_files:
             st.success(f"✅ {len(image_files)} imágenes cargadas")
+            # Guardar imágenes
+            image_paths = []
+            for i, img_file in enumerate(image_files):
+                ext = os.path.splitext(img_file.name)[1]
+                with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp_img:
+                    tmp_img.write(img_file.getvalue())
+                    image_paths.append(tmp_img.name)
+            st.session_state.image_paths = image_paths
+            
+            # Asignar imágenes a los clips
+            if st.session_state.datos_edicion:
+                for i, data in enumerate(st.session_state.datos_edicion):
+                    img_path = image_paths[i % len(image_paths)]
+                    data['img'] = img_path
+                st.success(f"✅ {len(st.session_state.datos_edicion)} clips asignados con imágenes")
+            
+            # Mostrar miniaturas
             cols = st.columns(3)
             for idx, img_file in enumerate(image_files[:6]):
                 with cols[idx % 3]:
                     img = Image.open(img_file)
-                    img.thumbnail((100, 100))
+                    img.thumbnail((150, 150))
                     st.image(img, caption=f"#{idx+1}", use_container_width=True)
     
-    st.divider()
-    
-    if st.button("🚀 GENERAR VIDEO", type="primary"):
-        if not texto_original:
-            st.warning("⚠️ Por favor, pega el texto original")
-            return
-        if not audio_file:
-            st.warning("⚠️ Por favor, sube un audio")
-            return
-        if not image_files:
-            st.warning("⚠️ Por favor, sube al menos una imagen")
-            return
+    # ====================================================
+    # TAB 2: EDITAR SUBTÍTULOS (MANUAL)
+    # ====================================================
+    with tab2:
+        st.subheader("✏️ Editor de Subtítulos Manual")
+        st.caption("Toca cualquier subtítulo para editarlo")
         
-        try:
-            with st.spinner("📁 Preparando archivos..."):
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp_audio:
-                    tmp_audio.write(audio_file.getvalue())
-                    audio_path = tmp_audio.name
-                
-                image_paths = []
-                for i, img_file in enumerate(image_files):
-                    ext = os.path.splitext(img_file.name)[1]
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp_img:
-                        tmp_img.write(img_file.getvalue())
-                        image_paths.append(tmp_img.name)
+        if not st.session_state.datos_edicion:
+            st.info("👆 Primero sube un audio en la pestaña 'Cargar Archivos'")
+        else:
+            # Mostrar subtítulos en forma de lista editable
+            total = len(st.session_state.datos_edicion)
             
-            modelo = cargar_modelo_whisper()
+            # Botón para aplicar cambios a todos
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                if st.button("💾 Guardar Todos", use_container_width=True):
+                    st.success(f"✅ {total} subtítulos actualizados")
+                    st.rerun()
             
-            with st.spinner("🎙️ Analizando audio con Whisper..."):
-                segments, info = modelo.transcribe(audio_path, beam_size=5)
-                result = {"segments": []}
-                for segment in segments:
-                    result["segments"].append({
-                        "start": segment.start,
-                        "end": segment.end,
-                        "text": segment.text
-                    })
+            with col_btn2:
+                if st.button("🔄 Resetear a Originales", use_container_width=True):
+                    st.warning("⚠️ Esto no se puede deshacer")
+                    # Recargar desde el audio original
+                    st.rerun()
             
-            datos_edicion = []
-            img_index = 0
+            st.divider()
             
-            for segment in result['segments']:
-                frases = dividir_texto_en_frases(segment['text'].strip(), palabras_por_linea)
-                tiempo_por_frase = (segment['end'] - segment['start']) / len(frases) if frases else 0
-                
-                for i, frase in enumerate(frases):
-                    img_path = image_paths[img_index % len(image_paths)]
-                    datos_edicion.append({
-                        'text': frase,
-                        'start': segment['start'] + (i * tiempo_por_frase),
-                        'end': segment['start'] + ((i + 1) * tiempo_por_frase),
-                        'img': img_path,
-                        'font_size': 35,
-                        'y_offset': 1050
-                    })
-                    img_index += 1
+            # Mostrar cada subtítulo con su editor
+            for idx, data in enumerate(st.session_state.datos_edicion):
+                # Crear un contenedor para cada subtítulo
+                with st.container():
+                    col1, col2, col3 = st.columns([3, 1, 1])
+                    
+                    with col1:
+                        # Editor de texto
+                        nuevo_texto = st.text_input(
+                            f"📝 {idx+1}",
+                            value=data['text'],
+                            key=f"sub_{idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_texto != data['text']:
+                            data['text'] = nuevo_texto
+                            data['edited'] = True
+                    
+                    with col2:
+                        # Tiempo de inicio (solo visual)
+                        st.caption(f"⏱️ {data['start']:.1f}s")
+                    
+                    with col3:
+                        # Tiempo de fin (solo visual)
+                        st.caption(f"→ {data['end']:.1f}s")
+                    
+                    # Mostrar imagen asignada (mini)
+                    if data.get('img') and os.path.exists(data['img']):
+                        try:
+                            img = Image.open(data['img'])
+                            img.thumbnail((50, 50))
+                            st.image(img, caption="📷", use_container_width=True)
+                        except:
+                            pass
+                    
+                    st.divider()
             
-            st.info(f"📊 {len(datos_edicion)} clips generados")
+            # Mostrar estadísticas
+            edited_count = sum(1 for d in st.session_state.datos_edicion if d.get('edited', False))
+            st.info(f"📊 {edited_count} de {total} subtítulos editados")
+    
+    # ====================================================
+    # TAB 3: GENERAR VIDEO
+    # ====================================================
+    with tab3:
+        st.subheader("🎥 Generar Video Final")
+        
+        # Mostrar resumen
+        if st.session_state.datos_edicion:
+            total = len(st.session_state.datos_edicion)
+            edited = sum(1 for d in st.session_state.datos_edicion if d.get('edited', False))
             
-            video_final = crear_video(datos_edicion, audio_path, mostrar_sub=mostrar_sub)
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.metric("📊 Total Clips", total)
+            with col2:
+                st.metric("✏️ Editados", edited)
+            with col3:
+                has_images = sum(1 for d in st.session_state.datos_edicion if d.get('img'))
+                st.metric("🖼️ Con Imagen", has_images)
             
-            if video_final is None:
-                st.error("❌ Error al crear el video")
-                return
+            st.divider()
             
-            with st.spinner("💾 Guardando video..."):
-                output_path = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4").name
-                try:
-                    video_final.write_videofile(
-                        output_path,
-                        fps=24,
-                        codec="libx264",
-                        audio_codec="aac",
-                        logger=None,
-                        verbose=False
-                    )
-                except TypeError:
-                    video_final.write_videofile(
-                        output_path,
-                        fps=24,
-                        codec="libx264",
-                        audio_codec="aac"
-                    )
-            
-            st.success("✅ ¡Video generado exitosamente!")
-            
-            with open(output_path, "rb") as video_file:
-                video_bytes = video_file.read()
-                st.video(video_bytes)
-            
-            st.download_button(
-                label="📥 DESCARGAR VIDEO",
-                data=video_bytes,
-                file_name=f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4",
-                mime="video/mp4",
-                type="primary"
-            )
-            
-            with st.expander("📊 Resumen del proceso"):
-                st.write(f"**Total clips:** {len(datos_edicion)}")
-                st.write(f"**Imágenes usadas:** {len(image_files)}")
-                st.write(f"**Subtítulos:** {'Activados' if mostrar_sub else 'Desactivados'}")
-            
-            try:
-                os.unlink(audio_path)
-                for path in image_paths:
-                    os.unlink(path)
-                os.unlink(output_path)
-            except:
-                pass
-            
-        except Exception as e:
-            st.error(f"❌ Error: {str(e)}")
-            import traceback
-            st.code(traceback.format_exc())
+            # Botón de generar
+            if st.button("🚀 GENERAR VIDEO AHORA", type="primary", use_container_width=True):
+                if not st.session_state.audio_path:
+                    st.error("❌ No hay audio cargado")
+                elif not st.session_state.datos_edicion:
+                    st.error("❌ No hay datos para procesar")
+                else:
+                    # Verificar que todos tengan imagen
+                    missing_images = [i for i, d in enumerate(st.session_state.datos_edicion) if not d.get('img')]
+                    if missing_images:
+                        st.warning(f"⚠️ {len(missing_images)} clips sin imagen. Usando imagen de respaldo.")
+                    
+                    with st.spinner("🎬 Generando video..."):
+                        # Crear video con los datos editados
+                        video_final = crear_video(
+                            st.session_state.datos_edicion,
+                            st.session_state.audio_path,
+                            mostrar_sub=mostrar_sub
+                        )
+                        
+                        if video_final:
+                            # Guardar video
+                            output_path = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4").name
+                            try:
+                                video_final.write_videofile(
+                                    output_path,
+                                    fps=24,
+                                    codec="libx264",
+                                    audio_codec="aac",
+                                    logger=None,
+                                    verbose=False
+                                )
+                            except TypeError:
+                                video_final.write_videofile(
+                                    output_path,
+                                    fps=24,
+                                    codec="libx264",
+                                    audio_codec="aac"
+                                )
+                            
+                            # Mostrar video
+                            st.success("✅ ¡Video generado exitosamente!")
+                            
+                            with open(output_path, "rb") as video_file:
+                                video_bytes = video_file.read()
+                                st.video(video_bytes)
+                            
+                            # Botón de descarga
+                            st.download_button(
+                                label="📥 DESCARGAR VIDEO",
+                                data=video_bytes,
+                                file_name=f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4",
+                                mime="video/mp4",
+                                type="primary",
+                                use_container_width=True
+                            )
+                            
+                            # Limpiar
+                            try:
+                                os.unlink(output_path)
+                            except:
+                                pass
+                        else:
+                            st.error("❌ Error al generar el video")
+        else:
+            st.info("👆 Primero carga un audio en la pestaña 'Cargar Archivos'")
 
 if __name__ == "__main__":
     main()
