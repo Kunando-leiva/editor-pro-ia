@@ -1,7 +1,7 @@
 # app.py - Editor Pro COMPLETO para Móvil (CORREGIDO)
 import streamlit as st
 import whisper
-from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
+from moviepy.editor import concatenate_videoclips, AudioFileClip, VideoFileClip
 from moviepy.video.VideoClip import VideoClip
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
