@@ -1,4 +1,4 @@
-# app.py - Versión COMPLETA para móvil (TODAS las funciones de editor.py)
+# app.py - Versión COMPLETA CORREGIDA
 import streamlit as st
 import whisper
 from PIL import Image, ImageDraw, ImageFont
@@ -44,10 +44,9 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# ==================== FUNCIONES (TODAS) ====================
+# ==================== FUNCIONES ====================
 
 def dividir_texto_en_frases(texto, max_palabras=5):
-    """Divide el texto en frases para subtítulos"""
     palabras = texto.split()
     frases = []
     for i in range(0, len(palabras), max_palabras):
@@ -55,7 +54,6 @@ def dividir_texto_en_frases(texto, max_palabras=5):
     return frases
 
 def recortar_para_video(imagen, ancho=768, alto=1230):
-    """Recorta/redimensiona imagen para formato vertical"""
     if imagen is None:
         return None
     img_ancho, img_alto = imagen.size
@@ -74,7 +72,6 @@ def recortar_para_video(imagen, ancho=768, alto=1230):
         return imagen
 
 def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_width=4, font_path=None):
-    """Aplica subtítulos a una imagen con tipografía personalizada"""
     if imagen_pil is None or not texto:
         return imagen_pil
     
@@ -105,7 +102,6 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
     return imagen_pil
 
 def extraer_tema_principal(texto):
-    """Extrae el tema principal del texto para generar prompts coherentes"""
     temas = {
         'naturaleza': ['bosque', 'montaña', 'río', 'mar', 'flor', 'árbol', 'jardín', 'paisaje', 'naturaleza', 'verde'],
         'magia': ['magia', 'mágico', 'hechizo', 'poder', 'energía', 'luz', 'brillo', 'destello', 'hechicero'],
@@ -143,7 +139,6 @@ def extraer_tema_principal(texto):
         return texto if texto else "escena"
 
 def generar_prompt_contextual(frases, tema, contexto_general=""):
-    """Genera un prompt detallado y contextual para la IA"""
     frases_completas = " ".join(frases)
     
     estilos = [
@@ -200,7 +195,6 @@ def generar_prompt_contextual(frases, tema, contexto_general=""):
     return "\n".join(prompt_parts)
 
 def corregir_ortografia_texto(texto, texto_original):
-    """Corrige la ortografía del texto usando el texto original como referencia"""
     if not texto_original:
         return texto
     
@@ -239,7 +233,6 @@ def corregir_ortografia_texto(texto, texto_original):
     return ' '.join(palabras_corregidas)
 
 def crear_portada(imagen_path, texto, duracion=1.5, font_size=60, font_path=None):
-    """Crea una imagen de portada con texto centrado"""
     if not imagen_path or not os.path.exists(imagen_path):
         return None
     
@@ -272,21 +265,18 @@ def crear_portada(imagen_path, texto, duracion=1.5, font_size=60, font_path=None
     draw.text((center_x, text_y), wrapped_text, font=font, fill="white",
              anchor="mm", align="center", stroke_width=stroke_width, stroke_fill="black")
     
-    # Guardar imagen temporal
     temp_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
     img.save(temp_path)
     return {'path': temp_path, 'duration': duracion}
 
 @st.cache_resource
 def cargar_modelo_whisper():
-    """Carga el modelo de Whisper"""
-    with st.spinner("🔄 Cargando modelo Whisper (puede tomar unos minutos)..."):
+    with st.spinner("🔄 Cargando modelo Whisper..."):
         return whisper.load_model("base")
 
 def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub=True, font_path=None, 
                              palabras_por_linea=5, font_size=35, y_offset=1050, stroke_width=4,
                              zoom_inteligente=True, zoom_entrada=1.08, duracion_zoom=0.3, tipo_zoom="Inverso"):
-    """Genera video usando FFmpeg con TODAS las configuraciones (igual que editor.py)"""
     
     temp_images = []
     progress_bar = st.progress(0)
@@ -294,7 +284,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     total = len(datos_edicion)
     imagen_anterior = None
     
-    # Crear carpeta temporal
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
     
@@ -308,7 +297,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             else:
                 continue
         
-        # Zoom inteligente (igual que editor.py)
         nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
         aplicar_zoom = False
         
@@ -323,25 +311,20 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
             
-            # Obtener valores del clip o usar los globales
             clip_font_size = d.get('font_size', font_size)
             clip_y_offset = d.get('y_offset', y_offset)
             clip_stroke_width = d.get('stroke_width', stroke_width)
             clip_texto = d['text']
             
-            # Aplicar zoom si está activado
             if aplicar_zoom:
-                # Crear array para zoom
                 img_array = np.array(img)
                 alto, ancho = img_array.shape[:2]
                 
-                # Calcular zoom
                 duracion_clip = d['end'] - d['start']
                 duracion_zoom_clip = min(d.get('duracion_zoom', duracion_zoom), duracion_clip * 0.5)
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
                 tipo_zoom_clip = d.get('tipo_zoom', tipo_zoom)
                 
-                # Aplicar zoom (simplificado para imágenes estáticas)
                 if tipo_zoom_clip == "Inverso":
                     zoom_actual = zoom_entrada_clip
                 else:
@@ -354,7 +337,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 img_recortada = img_zoom[inicio_y:inicio_y+alto, inicio_x:inicio_x+ancho]
                 img = Image.fromarray(img_recortada.astype('uint8'))
             
-            # Aplicar subtítulos
             if mostrar_sub and clip_texto:
                 img = aplicar_subtitulos(
                     img, 
@@ -365,7 +347,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                     font_path
                 )
             
-            # Guardar imagen
             temp_path = os.path.join(temp_dir, f"frame_{idx:04d}.png")
             img.save(temp_path)
             
@@ -386,7 +367,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         st.error("❌ No se pudo generar ninguna imagen")
         return False
     
-    # Crear archivo de lista
     list_file = os.path.join(temp_dir, "lista.txt")
     with open(list_file, 'w') as f:
         for img_data in temp_images:
@@ -394,7 +374,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             f.write(f"file '{rel_path}'\n")
             f.write(f"duration {img_data['duration']}\n")
     
-    # Ejecutar FFmpeg
     original_dir = os.getcwd()
     os.chdir(temp_dir)
     
@@ -425,7 +404,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         
         shutil.move("output.mp4", output_path)
         
-        # Agregar audio
         if audio_path and os.path.exists(audio_path):
             st.info("🎵 Agregando audio...")
             os.chdir(original_dir)
@@ -450,7 +428,6 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         else:
             os.chdir(original_dir)
         
-        # Limpiar
         shutil.rmtree(temp_dir, ignore_errors=True)
         
         progress_bar.progress(1.0)
@@ -490,7 +467,9 @@ def main():
     if 'procesando' not in st.session_state:
         st.session_state.procesando = False
     
-    # Sidebar con configuraciones
+    # ====================================================
+    # SIDEBAR - GUARDAR CONFIGURACIONES EN SESSION STATE
+    # ====================================================
     with st.sidebar:
         st.header("⚙️ Configuraciones")
         
@@ -503,24 +482,36 @@ def main():
                 st.session_state.font_path = tmp_font.name
                 st.success("✅ Tipografía cargada")
         
-        palabras_por_linea = st.slider("Palabras por línea", min_value=2, max_value=10, value=5)
-        mostrar_sub = st.toggle("Mostrar subtítulos", value=True)
-        font_size = st.slider("Tamaño de letra", min_value=20, max_value=80, value=35)
-        y_offset = st.slider("Posición Y", min_value=500, max_value=1200, value=1050)
-        stroke_width = st.slider("Grosor del borde", min_value=1, max_value=10, value=4)
+        st.session_state.palabras_por_linea = st.slider("Palabras por línea", min_value=2, max_value=10, value=5)
+        st.session_state.mostrar_sub = st.toggle("Mostrar subtítulos", value=True)
+        st.session_state.font_size = st.slider("Tamaño de letra", min_value=20, max_value=80, value=35)
+        st.session_state.y_offset = st.slider("Posición Y", min_value=500, max_value=1200, value=1050)
+        st.session_state.stroke_width = st.slider("Grosor del borde", min_value=1, max_value=10, value=4)
         
         st.divider()
         
         st.subheader("🎥 Zoom Inteligente")
-        zoom_inteligente = st.toggle("Activar zoom inteligente", value=True)
-        zoom_entrada = st.slider("Intensidad del zoom", min_value=1.01, max_value=1.20, value=1.08, step=0.01)
-        duracion_zoom = st.slider("Duración del zoom (s)", min_value=0.1, max_value=1.0, value=0.3, step=0.1)
-        tipo_zoom = st.selectbox("Tipo de zoom", ["Inverso", "Normal"])
+        st.session_state.zoom_inteligente = st.toggle("Activar zoom inteligente", value=True)
+        st.session_state.zoom_entrada = st.slider("Intensidad del zoom", min_value=1.01, max_value=1.20, value=1.08, step=0.01)
+        st.session_state.duracion_zoom = st.slider("Duración del zoom (s)", min_value=0.1, max_value=1.0, value=0.3, step=0.1)
+        st.session_state.tipo_zoom = st.selectbox("Tipo de zoom", ["Inverso", "Normal"])
         
         st.divider()
         
         st.subheader("📊 Agrupación")
-        frases_por_grupo = st.number_input("Frases por grupo", min_value=1, max_value=10, value=4)
+        st.session_state.frases_por_grupo = st.number_input("Frases por grupo", min_value=1, max_value=10, value=4)
+    
+    # Obtener configuraciones del session state
+    palabras_por_linea = st.session_state.get('palabras_por_linea', 5)
+    mostrar_sub = st.session_state.get('mostrar_sub', True)
+    font_size = st.session_state.get('font_size', 35)
+    y_offset = st.session_state.get('y_offset', 1050)
+    stroke_width = st.session_state.get('stroke_width', 4)
+    zoom_inteligente = st.session_state.get('zoom_inteligente', True)
+    zoom_entrada = st.session_state.get('zoom_entrada', 1.08)
+    duracion_zoom = st.session_state.get('duracion_zoom', 0.3)
+    tipo_zoom = st.session_state.get('tipo_zoom', "Inverso")
+    frases_por_grupo = st.session_state.get('frases_por_grupo', 4)
     
     # Tabs principales
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
@@ -533,7 +524,7 @@ def main():
     ])
     
     # ====================================================
-    # TAB 1: CARGAR (Completo)
+    # TAB 1: CARGAR
     # ====================================================
     with tab1:
         st.subheader("📝 Texto Original")
@@ -666,9 +657,8 @@ def main():
         
         st.divider()
         
-        # 🚀 PROCESO COMPLETO (NUEVO)
         st.subheader("🚀 PROCESO COMPLETO AUTOMÁTICO")
-        st.caption("Ejecuta TODO el proceso en un solo clic (igual que en editor.py)")
+        st.caption("Ejecuta TODO el proceso en un solo clic")
         
         if st.button("🚀 INICIAR PROCESO COMPLETO", type="primary", use_container_width=True):
             if not st.session_state.audio_path:
@@ -681,7 +671,6 @@ def main():
                 st.session_state.procesando = True
                 
                 with st.spinner("🎬 Ejecutando proceso completo..."):
-                    # 1. Analizar audio con Whisper
                     modelo = cargar_modelo_whisper()
                     result = modelo.transcribe(st.session_state.audio_path)
                     
@@ -712,14 +701,12 @@ def main():
                     
                     st.session_state.datos_edicion = datos_edicion
                     
-                    # 2. Corregir ortografía
                     for data in st.session_state.datos_edicion:
                         texto_corregido = corregir_ortografia_texto(data['text'], st.session_state.texto_original)
                         if texto_corregido != data['text']:
                             data['text'] = texto_corregido
                             data['edited'] = True
                     
-                    # 3. Agrupar frases
                     grupos = []
                     grupo_actual = []
                     for idx, data in enumerate(st.session_state.datos_edicion):
@@ -738,7 +725,6 @@ def main():
                                 st.session_state.datos_edicion[idx]['img'] = primera_img
                                 st.session_state.datos_edicion[idx]['nombre_imagen'] = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen')
                     
-                    # 4. Generar prompts
                     prompts = []
                     for grupo_id, grupo in enumerate(grupos):
                         frases_grupo = [st.session_state.datos_edicion[idx]['text'] for idx in grupo]
@@ -895,7 +881,6 @@ def main():
             
             st.divider()
             
-            # Edición masiva
             with st.expander("⚙️ Edición masiva"):
                 col1, col2, col3 = st.columns(3)
                 with col1:
@@ -1044,7 +1029,7 @@ def main():
                         st.caption(f"{i}. {frase}")
     
     # ====================================================
-    # TAB 6: GENERAR VIDEO
+    # TAB 6: GENERAR VIDEO (CORREGIDO)
     # ====================================================
     with tab6:
         st.subheader("🎥 Generar Video Final")
@@ -1070,7 +1055,6 @@ def main():
             
             st.divider()
             
-            # Configuración actual
             st.caption("⚙️ Configuración actual:")
             col1, col2, col3, col4, col5 = st.columns(5)
             with col1:
@@ -1100,88 +1084,97 @@ def main():
                                 st.session_state.datos_edicion[i]['img'] = st.session_state.image_paths[0]
                                 st.session_state.datos_edicion[i]['nombre_imagen'] = os.path.basename(st.session_state.image_paths[0])
                     
+                    output_path = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4").name
+                    
                     with st.spinner("🎬 Generando video..."):
-                        # Crear portada
-                        portada_data = None
-                        if st.session_state.portada_imagen and os.path.exists(st.session_state.portada_imagen):
-                            portada_data = crear_portada(
-                                st.session_state.portada_imagen,
-                                st.session_state.portada_texto,
-                                st.session_state.portada_duracion,
-                                60,
-                                st.session_state.font_path
-                            )
-                        
-                        # Preparar datos finales
-                        datos_finales = []
-                        
-                        # Agregar portada al inicio
-                        if portada_data:
-                            datos_finales.append({
-                                'img': portada_data['path'],
-                                'text': '',
-                                'start': 0,
-                                'end': portada_data['duration'],
-                                'font_size': 60,
-                                'y_offset': 615,
-                                'stroke_width': 6,
-                                'nombre_imagen': 'portada'
-                            })
-                        
-                        # Aplicar estilo de subtítulos
-                        for data in st.session_state.datos_edicion:
-                            texto = data['text']
-                            palabras = texto.split()
-                            chunks = [palabras[i:i + palabras_por_linea] for i in range(0, len(palabras), palabras_por_linea)]
+                        try:
+                            portada_data = None
+                            if st.session_state.portada_imagen and os.path.exists(st.session_state.portada_imagen):
+                                portada_data = crear_portada(
+                                    st.session_state.portada_imagen,
+                                    st.session_state.portada_texto,
+                                    st.session_state.portada_duracion,
+                                    60,
+                                    st.session_state.font_path
+                                )
                             
-                            if len(chunks) == 1:
-                                datos_finales.append(data)
+                            datos_finales = []
+                            
+                            if portada_data:
+                                datos_finales.append({
+                                    'img': portada_data['path'],
+                                    'text': '',
+                                    'start': 0,
+                                    'end': portada_data['duration'],
+                                    'font_size': 60,
+                                    'y_offset': 615,
+                                    'stroke_width': 6,
+                                    'nombre_imagen': 'portada'
+                                })
+                            
+                            for data in st.session_state.datos_edicion:
+                                texto = data['text']
+                                palabras = texto.split()
+                                chunks = [palabras[i:i + palabras_por_linea] for i in range(0, len(palabras), palabras_por_linea)]
+                                
+                                if len(chunks) == 1:
+                                    datos_finales.append(data)
+                                else:
+                                    duracion_total = data['end'] - data['start']
+                                    tiempo_por_chunk = duracion_total / len(chunks)
+                                    for i, chunk in enumerate(chunks):
+                                        nuevo_item = data.copy()
+                                        nuevo_item['text'] = " ".join(chunk)
+                                        nuevo_item['start'] = data['start'] + (i * tiempo_por_chunk)
+                                        nuevo_item['end'] = data['start'] + ((i + 1) * tiempo_por_chunk)
+                                        nuevo_item['img'] = data['img']
+                                        nuevo_item['nombre_imagen'] = data.get('nombre_imagen')
+                                        datos_finales.append(nuevo_item)
+                            
+                            success = generar_video_con_ffmpeg(
+                                datos_finales,
+                                st.session_state.audio_path,
+                                output_path,
+                                mostrar_sub=mostrar_sub,
+                                font_path=st.session_state.font_path,
+                                palabras_por_linea=palabras_por_linea,
+                                font_size=font_size,
+                                y_offset=y_offset,
+                                stroke_width=stroke_width,
+                                zoom_inteligente=zoom_inteligente,
+                                zoom_entrada=zoom_entrada,
+                                duracion_zoom=duracion_zoom,
+                                tipo_zoom=tipo_zoom
+                            )
+                            
+                            if success and os.path.exists(output_path):
+                                st.success("✅ ¡Video generado exitosamente!")
+                                
+                                with open(output_path, "rb") as video_file:
+                                    video_bytes = video_file.read()
+                                    st.video(video_bytes)
+                                
+                                st.download_button(
+                                    label="📥 DESCARGAR VIDEO",
+                                    data=video_bytes,
+                                    file_name=f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4",
+                                    mime="video/mp4",
+                                    type="primary",
+                                    use_container_width=True
+                                )
+                                
+                                with st.expander("📊 Resumen del video"):
+                                    st.write(f"**Total clips:** {len(datos_finales)}")
+                                    st.write(f"**Subtítulos:** {'Activados' if mostrar_sub else 'Desactivados'}")
+                                    st.write(f"**Zoom inteligente:** {'Activado' if zoom_inteligente else 'Desactivado'}")
+                                    st.write(f"**Palabras por línea:** {palabras_por_linea}")
+                                    st.write(f"**Tamaño de letra:** {font_size}")
+                                    st.write(f"**Posición Y:** {y_offset}")
+                                    st.write(f"**Portada:** {'Sí' if portada_data else 'No'}")
                             else:
-                                duracion_total = data['end'] - data['start']
-                                tiempo_por_chunk = duracion_total / len(chunks)
-                                for i, chunk in enumerate(chunks):
-                                    nuevo_item = data.copy()
-                                    nuevo_item['text'] = " ".join(chunk)
-                                    nuevo_item['start'] = data['start'] + (i * tiempo_por_chunk)
-                                    nuevo_item['end'] = data['start'] + ((i + 1) * tiempo_por_chunk)
-                                    nuevo_item['img'] = data['img']
-                                    nuevo_item['nombre_imagen'] = data.get('nombre_imagen')
-                                    datos_finales.append(nuevo_item)
-                        
-                        success = generar_video_con_ffmpeg(
-                            datos_finales,
-                            st.session_state.audio_path,
-                            tempfile.NamedTemporaryFile(delete=False, suffix=".mp4").name,
-                            mostrar_sub=mostrar_sub,
-                            font_path=st.session_state.font_path,
-                            palabras_por_linea=palabras_por_linea,
-                            font_size=font_size,
-                            y_offset=y_offset,
-                            stroke_width=stroke_width,
-                            zoom_inteligente=zoom_inteligente,
-                            zoom_entrada=zoom_entrada,
-                            duracion_zoom=duracion_zoom,
-                            tipo_zoom=tipo_zoom
-                        )
-                        
-                        if success:
-                            # Mostrar video y descarga
-                            st.success("✅ ¡Video generado exitosamente!")
-                            
-                            with open(output_path, "rb") as video_file:
-                                video_bytes = video_file.read()
-                                st.video(video_bytes)
-                            
-                            st.download_button(
-                                label="📥 DESCARGAR VIDEO",
-                                data=video_bytes,
-                                file_name=f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4",
-                                mime="video/mp4",
-                                type="primary",
-                                use_container_width=True
-                            )
-                        else:
-                            st.error("❌ Error al generar el video")
+                                st.error("❌ Error al generar el video")
+                        except Exception as e:
+                            st.error(f"❌ Error: {str(e)}")
         else:
             st.info("👆 Primero analiza el audio en 'Cargar'")
 
