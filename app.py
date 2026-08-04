@@ -1,7 +1,7 @@
-# app.py - Editor Pro COMPLETO para Móvil
+# app.py - Editor Pro COMPLETO para Móvil (CORREGIDO)
 import streamlit as st
 import whisper
-from moviepy import *
+from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
 from moviepy.video.VideoClip import VideoClip
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
@@ -13,6 +13,7 @@ import json
 import re
 from difflib import get_close_matches
 import shutil
+import scipy.ndimage
 
 # Configuración de la página
 st.set_page_config(
@@ -315,10 +316,15 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
         status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
         progress_bar.progress((idx + 1) / total)
         
-        if d['img'] is None or not os.path.exists(d['img']):
-            continue
+        # Verificar que la imagen existe
+        if d.get('img') is None or not os.path.exists(d['img']):
+            # Si no hay imagen, usar la primera disponible
+            if st.session_state.image_paths:
+                d['img'] = st.session_state.image_paths[0]
+            else:
+                continue
         
-        # Zoom inteligente
+        # Zoom inteligente - SOLO cuando cambia la imagen
         nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
         aplicar_zoom = False
         
@@ -329,10 +335,15 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
             aplicar_zoom = True
         imagen_anterior = nombre_imagen_actual
         
-        img = Image.open(d['img']).convert("RGB")
-        img = recortar_para_video(img)
-        img_array = np.array(img)
-        alto, ancho = img_array.shape[:2]
+        # Cargar imagen
+        try:
+            img = Image.open(d['img']).convert("RGB")
+            img = recortar_para_video(img)
+            img_array = np.array(img)
+            alto, ancho = img_array.shape[:2]
+        except Exception as e:
+            st.warning(f"⚠️ Error cargando imagen {idx+1}: {e}")
+            continue
         
         duracion_total = d['end'] - d['start']
         text_y = d.get('y_offset', 1050)
@@ -366,7 +377,6 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
                     else:
                         zoom_actual = zoom_entrada
             
-            import scipy.ndimage
             img_zoom = scipy.ndimage.zoom(img_array, (zoom_actual, zoom_actual, 1), order=1)
             
             alto_zoom, ancho_zoom = img_zoom.shape[:2]
@@ -385,11 +395,19 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
         clips.append(clip)
     
     if not clips:
+        st.error("❌ No se pudo crear ningún clip")
         return None
     
     status_text.text("🎬 Uniendo clips...")
-    video_final = concatenate_videoclips(clips, method="compose")
     
+    # IMPORTANTE: Usar concatenate_videoclips correctamente
+    try:
+        video_final = concatenate_videoclips(clips, method="compose")
+    except Exception as e:
+        st.error(f"❌ Error al concatenar clips: {e}")
+        return None
+    
+    # Agregar audio
     if audio_path and os.path.exists(audio_path):
         try:
             audio_clip = AudioFileClip(audio_path)
@@ -519,11 +537,16 @@ def main():
                         tiempo_por_frase = (segment['end'] - segment['start']) / len(frases) if frases else 0
                         
                         for i, frase in enumerate(frases):
+                            # Asignar imagen si hay disponibles
+                            img_path = None
+                            if st.session_state.image_paths:
+                                img_path = st.session_state.image_paths[img_index % len(st.session_state.image_paths)]
+                            
                             datos_edicion.append({
                                 'text': frase,
                                 'start': segment['start'] + (i * tiempo_por_frase),
                                 'end': segment['start'] + ((i + 1) * tiempo_por_frase),
-                                'img': None,
+                                'img': img_path,
                                 'font_size': 35,
                                 'y_offset': 1050,
                                 'stroke_width': 4,
@@ -531,7 +554,7 @@ def main():
                                 'duracion_zoom': 0.3,
                                 'tipo_zoom': "Inverso",
                                 'edited': False,
-                                'nombre_imagen': None,
+                                'nombre_imagen': os.path.basename(img_path) if img_path else None,
                                 'generada_por_ia': False
                             })
                             img_index += 1
@@ -575,6 +598,14 @@ def main():
                     image_paths.append(tmp_img.name)
             st.session_state.image_paths = image_paths
             st.session_state.imagenes_rutas = image_paths
+            
+            # Asignar imágenes a los clips si ya hay datos
+            if st.session_state.datos_edicion:
+                for i, data in enumerate(st.session_state.datos_edicion):
+                    img_path = image_paths[i % len(image_paths)]
+                    data['img'] = img_path
+                    data['nombre_imagen'] = os.path.basename(img_path)
+                st.success(f"✅ {len(st.session_state.datos_edicion)} clips asignados con imágenes")
             
             # Mostrar miniaturas
             cols = st.columns(3)
@@ -695,7 +726,6 @@ def main():
         with col2:
             if st.button("📤 EXPORTAR GUÍA IA", use_container_width=True):
                 if st.session_state.prompts_generados:
-                    # Crear guía en texto
                     guia = "="*80 + "\n"
                     guia += "📋 GUÍA PARA GENERAR IMÁGENES CON IA\n"
                     guia += "="*80 + "\n\n"
@@ -720,7 +750,6 @@ def main():
                 else:
                     st.warning("⚠️ Primero genera prompts")
         
-        # Mostrar prompts generados
         if st.session_state.prompts_generados:
             st.divider()
             st.subheader("📝 Prompts Generados")
@@ -754,7 +783,6 @@ def main():
             
             st.divider()
             
-            # Mostrar cada subtítulo con su editor
             for idx, data in enumerate(st.session_state.datos_edicion):
                 with st.container():
                     col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
@@ -826,14 +854,12 @@ def main():
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = True
                             else:
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = False
+                                # IMPORTANTE: La imagen del primer clip del grupo se asigna a TODOS
                                 primera_img = st.session_state.datos_edicion[grupo[0]]['img']
                                 st.session_state.datos_edicion[idx]['img'] = primera_img
+                                st.session_state.datos_edicion[idx]['nombre_imagen'] = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen', os.path.basename(primera_img) if primera_img else None)
                     
                     st.success(f"✅ {len(st.session_state.datos_edicion)} frases agrupadas en {len(grupos)} grupos")
-            
-            # Mostrar grupos
-            st.divider()
-            st.subheader("📊 Grupos Creados")
             
             grupos_mostrar = {}
             for idx, data in enumerate(st.session_state.datos_edicion):
@@ -874,8 +900,6 @@ def main():
             
             st.divider()
             
-            # Mostrar configuración actual
-            st.caption("⚙️ Configuración actual:")
             col1, col2, col3 = st.columns(3)
             with col1:
                 st.caption(f"Subtítulos: {'✅' if mostrar_sub else '❌'}")
@@ -895,6 +919,11 @@ def main():
                     missing_images = [i for i, d in enumerate(st.session_state.datos_edicion) if not d.get('img')]
                     if missing_images:
                         st.warning(f"⚠️ {len(missing_images)} clips sin imagen. Usando imagen de respaldo.")
+                        # Asignar la primera imagen disponible a los que no tienen
+                        if st.session_state.image_paths:
+                            for i in missing_images:
+                                st.session_state.datos_edicion[i]['img'] = st.session_state.image_paths[0]
+                                st.session_state.datos_edicion[i]['nombre_imagen'] = os.path.basename(st.session_state.image_paths[0])
                     
                     with st.spinner("🎬 Generando video..."):
                         portada_info = None
@@ -905,7 +934,7 @@ def main():
                                 'duracion': st.session_state.portada_duracion
                             }
                         
-                        # Aplicar estilo de subtítulos
+                        # Aplicar estilo de subtítulos (dividir según palabras por línea)
                         datos_finales = []
                         for data in st.session_state.datos_edicion:
                             texto = data['text']
@@ -922,6 +951,8 @@ def main():
                                     nuevo_item['text'] = " ".join(chunk)
                                     nuevo_item['start'] = data['start'] + (i * tiempo_por_chunk)
                                     nuevo_item['end'] = data['start'] + ((i + 1) * tiempo_por_chunk)
+                                    nuevo_item['img'] = data['img']  # Mantener la misma imagen
+                                    nuevo_item['nombre_imagen'] = data.get('nombre_imagen')
                                     datos_finales.append(nuevo_item)
                         
                         video_final = crear_video(
@@ -966,7 +997,6 @@ def main():
                                 use_container_width=True
                             )
                             
-                            # Resumen
                             with st.expander("📊 Resumen del video"):
                                 st.write(f"**Total clips:** {len(datos_finales if datos_finales else st.session_state.datos_edicion)}")
                                 st.write(f"**Subtítulos:** {'Activados' if mostrar_sub else 'Desactivados'}")
