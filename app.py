@@ -236,89 +236,122 @@ def cargar_modelo_whisper():
         return whisper.load_model("base")
 
 def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub=True, font_path=None):
-    """Genera video usando FFmpeg (versión simplificada)"""
+    """Genera video usando FFmpeg directamente (sin MoviePy)"""
     
-    # Crear imágenes
+    # 1. Crear imágenes con subtítulos
     temp_images = []
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    
+    total = len(datos_edicion)
+    
     for idx, d in enumerate(datos_edicion):
+        status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
+        progress_bar.progress((idx + 1) / total)
+        
         if d.get('img') is None or not os.path.exists(d['img']):
+            st.warning(f"⚠️ Clip {idx+1} sin imagen, usando imagen de respaldo")
             continue
         
-        img = Image.open(d['img']).convert("RGB")
-        img = recortar_para_video(img)
-        
-        if mostrar_sub and d.get('text'):
-            img = aplicar_subtitulos(
-                img, 
-                d['text'], 
-                d.get('font_size', 35),
-                d.get('y_offset', 1050),
-                d.get('stroke_width', 4),
-                font_path
-            )
-        
-        temp_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
-        img.save(temp_path)
-        temp_images.append({
-            'path': temp_path,
-            'duration': d['end'] - d['start']
-        })
+        try:
+            # Cargar imagen
+            img = Image.open(d['img']).convert("RGB")
+            img = recortar_para_video(img)
+            
+            # Aplicar subtítulos
+            if mostrar_sub and d.get('text'):
+                img = aplicar_subtitulos(
+                    img, 
+                    d['text'], 
+                    d.get('font_size', 35),
+                    d.get('y_offset', 1050),
+                    d.get('stroke_width', 4),
+                    font_path
+                )
+            
+            # Guardar imagen temporal
+            temp_img_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
+            img.save(temp_img_path)
+            temp_images.append({
+                'path': temp_img_path,
+                'duration': d['end'] - d['start']
+            })
+        except Exception as e:
+            st.warning(f"⚠️ Error en clip {idx+1}: {e}")
+            continue
     
     if not temp_images:
+        st.error("❌ No se pudo procesar ninguna imagen")
         return False
     
-    # Usar el método más simple: generar cada imagen como frame
-    # y usar el filtro de duración
-    
-    # Crear lista de archivos para concat
+    # 2. Crear archivo de lista para FFmpeg
     list_file = tempfile.NamedTemporaryFile(delete=False, suffix=".txt", mode='w')
     for img in temp_images:
+        # Usar paths absolutos sin espacios
         list_file.write(f"file '{img['path']}'\n")
         list_file.write(f"duration {img['duration']}\n")
     list_file.close()
     
-    # Comando FFmpeg sin opciones problemáticas
-    cmd = [
-        "ffmpeg",
-        "-f", "concat",
-        "-i", list_file.name,
-        "-vf", "fps=24",
-        "-c:v", "libx264",
-        "-pix_fmt", "yuv420p",
-        output_path
-    ]
+    status_text.text("🎬 Generando video con FFmpeg...")
     
-    # Agregar audio
-    if audio_path and os.path.exists(audio_path):
+    try:
         # Primero crear video sin audio
         cmd_video = [
             "ffmpeg",
             "-f", "concat",
             "-i", list_file.name,
-            "-vf", "fps=24",
+            "-vf", "fps=24,scale=768:1230:force_original_aspect_ratio=decrease,pad=768:1230:(ow-iw)/2:(oh-ih)/2",
             "-c:v", "libx264",
             "-pix_fmt", "yuv420p",
+            "-preset", "medium",
+            "-crf", "23",
+            "-y",  # Sobrescribir si existe
             output_path
         ]
         
-        subprocess.run(cmd_video, check=True)
+        # Mostrar comando en logs para debug
+        st.info(f"📝 Ejecutando: {' '.join(cmd_video)}")
         
-        # Luego agregar audio
-        cmd_audio = [
-            "ffmpeg",
-            "-i", output_path,
-            "-i", audio_path,
-            "-c:v", "copy",
-            "-c:a", "aac",
-            "-shortest",
-            output_path + ".temp.mp4"
-        ]
-        subprocess.run(cmd_audio, check=True)
-        os.replace(output_path + ".temp.mp4", output_path)
-    else:
-        subprocess.run(cmd, check=True)
-    
-    return True
+        result = subprocess.run(cmd_video, capture_output=True, text=True)
+        
+        if result.returncode != 0:
+            st.error(f"❌ Error en FFmpeg (código {result.returncode})")
+            st.error(f"📝 STDOUT: {result.stdout}")
+            st.error(f"📝 STDERR: {result.stderr}")
+            return False
+        
+        # Si hay audio, agregarlo
+        if audio_path and os.path.exists(audio_path):
+            status_text.text("🎵 Agregando audio...")
+            
+            cmd_audio = [
+                "ffmpeg",
+                "-i", output_path,
+                "-i", audio_path,
+                "-c:v", "copy",
+                "-c:a", "aac",
+                "-shortest",
+                "-y",
+                output_path + ".temp.mp4"
+            ]
+            
+            result = subprocess.run(cmd_audio, capture_output=True, text=True)
+            
+            if result.returncode != 0:
+                st.error(f"❌ Error al agregar audio (código {result.returncode})")
+                st.error(f"📝 STDERR: {result.stderr}")
+                return False
+            
+            # Reemplazar con el archivo con audio
+            os.replace(output_path + ".temp.mp4", output_path)
+        
+        progress_bar.progress(1.0)
+        status_text.text("✅ ¡Video generado!")
+        return True
+        
+    except Exception as e:
+        st.error(f"❌ Error ejecutando FFmpeg: {str(e)}")
+        return False
 
 # ==================== INTERFAZ ====================
 
