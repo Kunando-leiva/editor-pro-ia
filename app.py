@@ -236,12 +236,16 @@ def cargar_modelo_whisper():
         return whisper.load_model("base")
 
 def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub=True, font_path=None):
-    """Genera video usando FFmpeg directamente (sin MoviePy)"""
+    """Genera video usando FFmpeg (versión simple y segura)"""
     
-    # 1. Crear imágenes con subtítulos
+    # 1. Crear imágenes en el directorio actual
     temp_images = []
     progress_bar = st.progress(0)
     status_text = st.empty()
+    
+    # Crear carpeta temporal en el directorio actual
+    temp_dir = "temp_frames"
+    os.makedirs(temp_dir, exist_ok=True)
     
     total = len(datos_edicion)
     
@@ -250,15 +254,12 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         progress_bar.progress((idx + 1) / total)
         
         if d.get('img') is None or not os.path.exists(d['img']):
-            st.warning(f"⚠️ Clip {idx+1} sin imagen, usando imagen de respaldo")
             continue
         
         try:
-            # Cargar imagen
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
             
-            # Aplicar subtítulos
             if mostrar_sub and d.get('text'):
                 img = aplicar_subtitulos(
                     img, 
@@ -269,61 +270,52 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                     font_path
                 )
             
-            # Guardar imagen temporal
-            temp_img_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
-            img.save(temp_img_path)
-            temp_images.append({
-                'path': temp_img_path,
-                'duration': d['end'] - d['start']
-            })
+            # Guardar en carpeta temporal
+            temp_path = os.path.join(temp_dir, f"frame_{idx:04d}.png")
+            img.save(temp_path)
+            temp_images.append(temp_path)
         except Exception as e:
             st.warning(f"⚠️ Error en clip {idx+1}: {e}")
             continue
     
     if not temp_images:
-        st.error("❌ No se pudo procesar ninguna imagen")
         return False
     
-    # 2. Crear archivo de lista para FFmpeg
-    list_file = tempfile.NamedTemporaryFile(delete=False, suffix=".txt", mode='w')
-    for img in temp_images:
-        # Usar paths absolutos sin espacios
-        list_file.write(f"file '{img['path']}'\n")
-        list_file.write(f"duration {img['duration']}\n")
-    list_file.close()
+    # 2. Crear archivo de lista
+    list_file = os.path.join(temp_dir, "lista.txt")
+    with open(list_file, 'w') as f:
+        for img_path in temp_images:
+            f.write(f"file '{os.path.basename(img_path)}'\n")
+            f.write("duration 1.0\n")
     
-    status_text.text("🎬 Generando video con FFmpeg...")
+    # 3. Cambiar al directorio temporal y ejecutar FFmpeg
+    original_dir = os.getcwd()
+    os.chdir(temp_dir)
+    
+    cmd = [
+        "ffmpeg",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", "lista.txt",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        "-y",
+        "output.mp4"
+    ]
     
     try:
-        # Primero crear video sin audio
-        cmd_video = [
-            "ffmpeg",
-            "-f", "concat",
-            "-i", list_file.name,
-            "-vf", "fps=24,scale=768:1230:force_original_aspect_ratio=decrease,pad=768:1230:(ow-iw)/2:(oh-ih)/2",
-            "-c:v", "libx264",
-            "-pix_fmt", "yuv420p",
-            "-preset", "medium",
-            "-crf", "23",
-            "-y",  # Sobrescribir si existe
-            output_path
-        ]
-        
-        # Mostrar comando en logs para debug
-        st.info(f"📝 Ejecutando: {' '.join(cmd_video)}")
-        
-        result = subprocess.run(cmd_video, capture_output=True, text=True)
-        
+        result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
-            st.error(f"❌ Error en FFmpeg (código {result.returncode})")
-            st.error(f"📝 STDOUT: {result.stdout}")
-            st.error(f"📝 STDERR: {result.stderr}")
+            st.error(f"❌ Error FFmpeg: {result.stderr}")
+            os.chdir(original_dir)
             return False
         
-        # Si hay audio, agregarlo
+        # Mover el video al directorio original
+        shutil.move(os.path.join(temp_dir, "output.mp4"), output_path)
+        
+        # Agregar audio si existe
         if audio_path and os.path.exists(audio_path):
-            status_text.text("🎵 Agregando audio...")
-            
             cmd_audio = [
                 "ffmpeg",
                 "-i", output_path,
@@ -334,23 +326,25 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 "-y",
                 output_path + ".temp.mp4"
             ]
-            
             result = subprocess.run(cmd_audio, capture_output=True, text=True)
-            
             if result.returncode != 0:
-                st.error(f"❌ Error al agregar audio (código {result.returncode})")
-                st.error(f"📝 STDERR: {result.stderr}")
+                st.error(f"❌ Error al agregar audio: {result.stderr}")
+                os.chdir(original_dir)
                 return False
-            
-            # Reemplazar con el archivo con audio
             os.replace(output_path + ".temp.mp4", output_path)
+        
+        os.chdir(original_dir)
+        
+        # Limpiar archivos temporales
+        shutil.rmtree(temp_dir, ignore_errors=True)
         
         progress_bar.progress(1.0)
         status_text.text("✅ ¡Video generado!")
         return True
         
     except Exception as e:
-        st.error(f"❌ Error ejecutando FFmpeg: {str(e)}")
+        st.error(f"❌ Error: {e}")
+        os.chdir(original_dir)
         return False
 
 # ==================== INTERFAZ ====================
