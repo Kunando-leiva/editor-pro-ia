@@ -1,19 +1,7 @@
-# app.py - Con importación alternativa para Streamlit Cloud
+# app.py - Versión COMPLETA para móvil con TODAS las funciones de editor.py
 import streamlit as st
 import whisper
-
-# Intentar diferentes formas de importar moviepy
-try:
-    from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
-except ImportError:
-    try:
-        from moviepy.editor import concatenate_videoclips, AudioFileClip, VideoFileClip
-    except ImportError:
-        # Para versiones muy antiguas
-        from moviepy.video.compositing.concatenate import concatenate_videoclips
-        from moviepy.audio.io.AudioFileClip import AudioFileClip
-        from moviepy.video.io.VideoFileClip import VideoFileClip
-
+from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
 from moviepy.video.VideoClip import VideoClip
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
@@ -58,23 +46,6 @@ st.markdown("""
         .stTextInput > div > input { font-size: 16px; padding: 15px; }
         .stTextArea > div > textarea { font-size: 16px; }
     }
-    .portada-preview {
-        border-radius: 10px;
-        border: 2px solid #ff4b4b;
-        padding: 10px;
-    }
-    .success-box {
-        background-color: #1e3a2a;
-        padding: 15px;
-        border-radius: 10px;
-        border-left: 5px solid #00ff00;
-    }
-    .warning-box {
-        background-color: #3a2a1e;
-        padding: 15px;
-        border-radius: 10px;
-        border-left: 5px solid #ffa500;
-    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -107,23 +78,36 @@ def recortar_para_video(imagen, ancho=768, alto=1230):
     else:
         return imagen
 
-def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_width=4):
-    """Aplica subtítulos a una imagen"""
+def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_width=4, font_path=None):
+    """Aplica subtítulos a una imagen con tipografía personalizada"""
     if imagen_pil is None:
         return None
     draw = ImageDraw.Draw(imagen_pil)
+    
+    # Intentar cargar la fuente personalizada
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+        if font_path and os.path.exists(font_path):
+            font = ImageFont.truetype(font_path, font_size)
+        else:
+            # Fallback a fuentes comunes
+            try:
+                font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+            except:
+                try:
+                    font = ImageFont.truetype("arial.ttf", font_size)
+                except:
+                    font = ImageFont.load_default()
     except:
-        try:
-            font = ImageFont.truetype("arial.ttf", font_size)
-        except:
-            font = ImageFont.load_default()
+        font = ImageFont.load_default()
+    
     center_x = imagen_pil.width // 2
     text_y = y_offset
     wrapped_text = textwrap.fill(texto, 25)
+    
+    # Sombra negra (borde)
     draw.text((center_x, text_y), wrapped_text, font=font, fill="black",
              anchor="mm", align="center", stroke_width=stroke_width, stroke_fill="black")
+    # Texto blanco
     draw.text((center_x, text_y), wrapped_text, font=font, fill="white",
              anchor="mm", align="center", stroke_width=stroke_width//2, stroke_fill="black")
     return imagen_pil
@@ -262,8 +246,8 @@ def corregir_ortografia_texto(texto, texto_original):
     
     return ' '.join(palabras_corregidas)
 
-def crear_portada(imagen_path, texto, duracion=1.5, font_size=60):
-    """Crea un clip de portada con texto centrado"""
+def crear_portada(imagen_path, texto, duracion=1.5, font_size=60, font_path=None):
+    """Crea un clip de portada con texto centrado y tipografía personalizada"""
     if not imagen_path or not os.path.exists(imagen_path):
         return None
     
@@ -272,17 +256,23 @@ def crear_portada(imagen_path, texto, duracion=1.5, font_size=60):
     img_array = np.array(img)
     alto, ancho = img_array.shape[:2]
     
-    def make_frame_portada(t, img_array=img_array, alto=alto, ancho=ancho, texto=texto, font_size=font_size):
+    def make_frame_portada(t, img_array=img_array, alto=alto, ancho=ancho, texto=texto, font_size=font_size, font_path=font_path):
         img_pil = Image.fromarray(img_array)
         draw = ImageDraw.Draw(img_pil)
         
         try:
-            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+            if font_path and os.path.exists(font_path):
+                font = ImageFont.truetype(font_path, font_size)
+            else:
+                try:
+                    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+                except:
+                    try:
+                        font = ImageFont.truetype("arial.ttf", font_size)
+                    except:
+                        font = ImageFont.load_default()
         except:
-            try:
-                font = ImageFont.truetype("arial.ttf", font_size)
-            except:
-                font = ImageFont.load_default()
+            font = ImageFont.load_default()
         
         center_x = ancho // 2
         text_y = alto // 2
@@ -304,7 +294,7 @@ def cargar_modelo_whisper():
     with st.spinner("🔄 Cargando modelo Whisper (puede tomar unos minutos)..."):
         return whisper.load_model("base")
 
-def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, zoom_inteligente=True):
+def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, zoom_inteligente=True, font_path=None):
     """Crea el video final con todas las configuraciones"""
     clips = []
     total = len(datos_edicion)
@@ -318,7 +308,8 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
         clip_portada = crear_portada(
             portada_info['imagen'],
             portada_info['texto'],
-            portada_info['duracion']
+            portada_info['duracion'],
+            font_path=font_path
         )
         if clip_portada:
             clips.append(clip_portada)
@@ -328,15 +319,13 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
         status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
         progress_bar.progress((idx + 1) / total)
         
-        # Verificar que la imagen existe
         if d.get('img') is None or not os.path.exists(d['img']):
-            # Si no hay imagen, usar la primera disponible
             if st.session_state.image_paths:
                 d['img'] = st.session_state.image_paths[0]
             else:
                 continue
         
-        # Zoom inteligente - SOLO cuando cambia la imagen
+        # Zoom inteligente
         nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
         aplicar_zoom = False
         
@@ -347,7 +336,6 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
             aplicar_zoom = True
         imagen_anterior = nombre_imagen_actual
         
-        # Cargar imagen
         try:
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
@@ -371,7 +359,7 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
                       duracion_total=duracion_total, duracion_zoom=duracion_zoom,
                       zoom_entrada=zoom_entrada, tipo_zoom=tipo_zoom, aplicar_zoom=aplicar_zoom,
                       text_y=text_y, stroke_width=stroke_width, font_size=font_size, texto=texto,
-                      mostrar_sub=mostrar_sub):
+                      mostrar_sub=mostrar_sub, font_path=font_path):
             
             if not aplicar_zoom:
                 zoom_actual = 1.0
@@ -399,7 +387,7 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
             img_pil = Image.fromarray(img_recortada.astype('uint8'))
             
             if mostrar_sub:
-                img_pil = aplicar_subtitulos(img_pil, texto, font_size, text_y, stroke_width)
+                img_pil = aplicar_subtitulos(img_pil, texto, font_size, text_y, stroke_width, font_path)
             
             return np.array(img_pil)
         
@@ -412,7 +400,6 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
     
     status_text.text("🎬 Uniendo clips...")
     
-    # IMPORTANTE: Usar concatenate_videoclips correctamente
     try:
         video_final = concatenate_videoclips(clips, method="compose")
     except Exception as e:
@@ -423,7 +410,7 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
     if audio_path and os.path.exists(audio_path):
         try:
             audio_clip = AudioFileClip(audio_path)
-            video_final = video_final.with_audio(audio_clip)
+            video_final = video_final.set_audio(audio_clip)
         except Exception as e:
             st.warning(f"⚠️ No se pudo agregar audio: {e}")
     
@@ -435,7 +422,7 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None, 
 
 def main():
     st.title("🎬 Editor Pro - Completo")
-    st.markdown("### 📱 Todas las funciones en tu celular")
+    st.markdown("### 📱 Todas las funciones del editor de escritorio en tu celular")
     
     # Inicializar estado de sesión
     if 'datos_edicion' not in st.session_state:
@@ -456,6 +443,8 @@ def main():
         st.session_state.prompts_generados = []
     if 'imagenes_rutas' not in st.session_state:
         st.session_state.imagenes_rutas = []
+    if 'font_path' not in st.session_state:
+        st.session_state.font_path = None
     
     # Sidebar con configuraciones
     with st.sidebar:
@@ -463,6 +452,19 @@ def main():
         
         # Configuración de subtítulos
         st.subheader("📝 Subtítulos")
+        
+        # Tipografía personalizada
+        font_file = st.file_uploader(
+            "🔤 Cargar tipografía (.ttf)",
+            type=["ttf"],
+            help="Sube un archivo de fuente .ttf para personalizar los subtítulos"
+        )
+        if font_file:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".ttf") as tmp_font:
+                tmp_font.write(font_file.getvalue())
+                st.session_state.font_path = tmp_font.name
+                st.success("✅ Tipografía cargada correctamente")
+        
         palabras_por_linea = st.slider("Palabras por línea", min_value=2, max_value=10, value=5)
         mostrar_sub = st.toggle("Mostrar subtítulos", value=True)
         
@@ -480,8 +482,20 @@ def main():
         
         st.divider()
         
-        # Zoom inteligente
-        zoom_inteligente = st.toggle("🎥 Zoom inteligente", value=True)
+        # Configuración de texto
+        st.subheader("✏️ Estilo de texto")
+        font_size = st.slider("Tamaño de letra", min_value=20, max_value=80, value=35)
+        y_offset = st.slider("Posición Y del texto", min_value=500, max_value=1200, value=1050)
+        stroke_width = st.slider("Grosor del borde", min_value=1, max_value=10, value=4)
+        
+        st.divider()
+        
+        # Configuración de zoom
+        st.subheader("🎥 Zoom")
+        zoom_inteligente = st.toggle("Zoom inteligente", value=True)
+        zoom_entrada = st.slider("Intensidad del zoom", min_value=1.01, max_value=1.20, value=1.08, step=0.01)
+        duracion_zoom = st.slider("Duración del zoom (s)", min_value=0.1, max_value=1.0, value=0.3, step=0.1)
+        tipo_zoom = st.selectbox("Tipo de zoom", ["Inverso", "Normal"])
         
         st.divider()
         
@@ -507,7 +521,7 @@ def main():
     ])
     
     # ====================================================
-    # TAB 1: CARGAR ARCHIVOS
+    # TAB 1: CARGAR ARCHIVOS (Completo)
     # ====================================================
     with tab1:
         st.subheader("📝 Texto Original")
@@ -549,7 +563,6 @@ def main():
                         tiempo_por_frase = (segment['end'] - segment['start']) / len(frases) if frases else 0
                         
                         for i, frase in enumerate(frases):
-                            # Asignar imagen si hay disponibles
                             img_path = None
                             if st.session_state.image_paths:
                                 img_path = st.session_state.image_paths[img_index % len(st.session_state.image_paths)]
@@ -559,12 +572,12 @@ def main():
                                 'start': segment['start'] + (i * tiempo_por_frase),
                                 'end': segment['start'] + ((i + 1) * tiempo_por_frase),
                                 'img': img_path,
-                                'font_size': 35,
-                                'y_offset': 1050,
-                                'stroke_width': 4,
-                                'zoom_entrada': 1.08,
-                                'duracion_zoom': 0.3,
-                                'tipo_zoom': "Inverso",
+                                'font_size': font_size,
+                                'y_offset': y_offset,
+                                'stroke_width': stroke_width,
+                                'zoom_entrada': zoom_entrada,
+                                'duracion_zoom': duracion_zoom,
+                                'tipo_zoom': tipo_zoom,
                                 'edited': False,
                                 'nombre_imagen': os.path.basename(img_path) if img_path else None,
                                 'generada_por_ia': False
@@ -601,7 +614,6 @@ def main():
         )
         if image_files:
             st.success(f"✅ {len(image_files)} imágenes cargadas")
-            # Guardar imágenes
             image_paths = []
             for i, img_file in enumerate(image_files):
                 ext = os.path.splitext(img_file.name)[1]
@@ -611,7 +623,6 @@ def main():
             st.session_state.image_paths = image_paths
             st.session_state.imagenes_rutas = image_paths
             
-            # Asignar imágenes a los clips si ya hay datos
             if st.session_state.datos_edicion:
                 for i, data in enumerate(st.session_state.datos_edicion):
                     img_path = image_paths[i % len(image_paths)]
@@ -671,6 +682,13 @@ def main():
                 placeholder="Escribe el título del video"
             )
             st.session_state.portada_texto = portada_texto
+            
+            portada_font_size = st.slider(
+                "🔤 Tamaño del texto de portada",
+                min_value=30,
+                max_value=100,
+                value=60
+            )
         
         with col2:
             portada_duracion = st.slider(
@@ -772,7 +790,7 @@ def main():
                     st.code(p['prompt'], language="text")
     
     # ====================================================
-    # TAB 4: EDITAR SUBTÍTULOS
+    # TAB 4: EDITAR SUBTÍTULOS (Con todas las opciones)
     # ====================================================
     with tab4:
         st.subheader("✏️ Editor de Subtítulos Manual")
@@ -795,13 +813,39 @@ def main():
             
             st.divider()
             
+            # Opciones de edición masiva
+            with st.expander("⚙️ Edición masiva"):
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    if st.button("📏 Aplicar tamaño a todos", use_container_width=True):
+                        for data in st.session_state.datos_edicion:
+                            data['font_size'] = font_size
+                        st.success("✅ Tamaño aplicado a todos")
+                with col2:
+                    if st.button("📐 Aplicar posición a todos", use_container_width=True):
+                        for data in st.session_state.datos_edicion:
+                            data['y_offset'] = y_offset
+                        st.success("✅ Posición aplicada a todos")
+                with col3:
+                    if st.button("🎯 Aplicar zoom a todos", use_container_width=True):
+                        for data in st.session_state.datos_edicion:
+                            data['zoom_entrada'] = zoom_entrada
+                            data['duracion_zoom'] = duracion_zoom
+                            data['tipo_zoom'] = tipo_zoom
+                        st.success("✅ Zoom aplicado a todos")
+            
+            st.divider()
+            
+            # Editar cada subtítulo
             for idx, data in enumerate(st.session_state.datos_edicion):
                 with st.container():
-                    col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
+                    st.caption(f"🎬 Clip #{idx+1} | ⏱️ {data['start']:.1f}s → {data['end']:.1f}s")
+                    
+                    col1, col2, col3, col4, col5 = st.columns([3, 1, 1, 1, 1])
                     
                     with col1:
                         nuevo_texto = st.text_input(
-                            f"📝 {idx+1}",
+                            f"📝 Texto",
                             value=data['text'],
                             key=f"sub_{idx}",
                             label_visibility="collapsed"
@@ -811,16 +855,50 @@ def main():
                             data['edited'] = True
                     
                     with col2:
-                        st.caption(f"⏱️ {data['start']:.1f}s")
+                        nuevo_font_size = st.number_input(
+                            f"🔤 Tamaño",
+                            value=data.get('font_size', 35),
+                            min_value=20,
+                            max_value=80,
+                            key=f"font_{idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_font_size != data.get('font_size', 35):
+                            data['font_size'] = nuevo_font_size
+                            data['edited'] = True
                     
                     with col3:
-                        st.caption(f"→ {data['end']:.1f}s")
+                        nuevo_y_offset = st.number_input(
+                            f"📐 Y",
+                            value=data.get('y_offset', 1050),
+                            min_value=500,
+                            max_value=1200,
+                            key=f"y_{idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_y_offset != data.get('y_offset', 1050):
+                            data['y_offset'] = nuevo_y_offset
+                            data['edited'] = True
                     
                     with col4:
+                        nuevo_zoom = st.number_input(
+                            f"🎯 Zoom",
+                            value=data.get('zoom_entrada', 1.08),
+                            min_value=1.01,
+                            max_value=1.20,
+                            step=0.01,
+                            key=f"zoom_{idx}",
+                            label_visibility="collapsed"
+                        )
+                        if nuevo_zoom != data.get('zoom_entrada', 1.08):
+                            data['zoom_entrada'] = nuevo_zoom
+                            data['edited'] = True
+                    
+                    with col5:
                         if data.get('img') and os.path.exists(data['img']):
                             try:
                                 img = Image.open(data['img'])
-                                img.thumbnail((40, 40))
+                                img.thumbnail((50, 50))
                                 st.image(img, use_container_width=True)
                             except:
                                 pass
@@ -843,7 +921,7 @@ def main():
             
             col1, col2 = st.columns(2)
             with col1:
-                grupos_input = st.number_input("Frases por grupo", min_value=1, max_value=10, value=4)
+                grupos_input = st.number_input("Frases por grupo", min_value=1, max_value=10, value=frases_por_grupo)
             
             with col2:
                 if st.button("🔄 Agrupar Ahora", use_container_width=True):
@@ -866,7 +944,6 @@ def main():
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = True
                             else:
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = False
-                                # IMPORTANTE: La imagen del primer clip del grupo se asigna a TODOS
                                 primera_img = st.session_state.datos_edicion[grupo[0]]['img']
                                 st.session_state.datos_edicion[idx]['img'] = primera_img
                                 st.session_state.datos_edicion[idx]['nombre_imagen'] = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen', os.path.basename(primera_img) if primera_img else None)
@@ -912,13 +989,19 @@ def main():
             
             st.divider()
             
-            col1, col2, col3 = st.columns(3)
+            # Mostrar configuración actual
+            st.caption("⚙️ Configuración actual:")
+            col1, col2, col3, col4, col5 = st.columns(5)
             with col1:
                 st.caption(f"Subtítulos: {'✅' if mostrar_sub else '❌'}")
             with col2:
-                st.caption(f"Zoom inteligente: {'✅' if zoom_inteligente else '❌'}")
+                st.caption(f"Zoom: {'✅' if zoom_inteligente else '❌'}")
             with col3:
-                st.caption(f"Palabras/ línea: {palabras_por_linea}")
+                st.caption(f"Tamaño: {font_size}")
+            with col4:
+                st.caption(f"Posición Y: {y_offset}")
+            with col5:
+                st.caption(f"Palabras: {palabras_por_linea}")
             
             st.divider()
             
@@ -931,7 +1014,6 @@ def main():
                     missing_images = [i for i, d in enumerate(st.session_state.datos_edicion) if not d.get('img')]
                     if missing_images:
                         st.warning(f"⚠️ {len(missing_images)} clips sin imagen. Usando imagen de respaldo.")
-                        # Asignar la primera imagen disponible a los que no tienen
                         if st.session_state.image_paths:
                             for i in missing_images:
                                 st.session_state.datos_edicion[i]['img'] = st.session_state.image_paths[0]
@@ -946,7 +1028,7 @@ def main():
                                 'duracion': st.session_state.portada_duracion
                             }
                         
-                        # Aplicar estilo de subtítulos (dividir según palabras por línea)
+                        # Aplicar estilo de subtítulos
                         datos_finales = []
                         for data in st.session_state.datos_edicion:
                             texto = data['text']
@@ -954,6 +1036,13 @@ def main():
                             chunks = [palabras[i:i + palabras_por_linea] for i in range(0, len(palabras), palabras_por_linea)]
                             
                             if len(chunks) == 1:
+                                # Asegurar que todos los datos del clip se mantienen
+                                data['font_size'] = data.get('font_size', font_size)
+                                data['y_offset'] = data.get('y_offset', y_offset)
+                                data['stroke_width'] = data.get('stroke_width', stroke_width)
+                                data['zoom_entrada'] = data.get('zoom_entrada', zoom_entrada)
+                                data['duracion_zoom'] = data.get('duracion_zoom', duracion_zoom)
+                                data['tipo_zoom'] = data.get('tipo_zoom', tipo_zoom)
                                 datos_finales.append(data)
                             else:
                                 duracion_total = data['end'] - data['start']
@@ -963,8 +1052,14 @@ def main():
                                     nuevo_item['text'] = " ".join(chunk)
                                     nuevo_item['start'] = data['start'] + (i * tiempo_por_chunk)
                                     nuevo_item['end'] = data['start'] + ((i + 1) * tiempo_por_chunk)
-                                    nuevo_item['img'] = data['img']  # Mantener la misma imagen
+                                    nuevo_item['img'] = data['img']
                                     nuevo_item['nombre_imagen'] = data.get('nombre_imagen')
+                                    nuevo_item['font_size'] = data.get('font_size', font_size)
+                                    nuevo_item['y_offset'] = data.get('y_offset', y_offset)
+                                    nuevo_item['stroke_width'] = data.get('stroke_width', stroke_width)
+                                    nuevo_item['zoom_entrada'] = data.get('zoom_entrada', zoom_entrada)
+                                    nuevo_item['duracion_zoom'] = data.get('duracion_zoom', duracion_zoom)
+                                    nuevo_item['tipo_zoom'] = data.get('tipo_zoom', tipo_zoom)
                                     datos_finales.append(nuevo_item)
                         
                         video_final = crear_video(
@@ -972,7 +1067,8 @@ def main():
                             st.session_state.audio_path,
                             mostrar_sub=mostrar_sub,
                             portada_info=portada_info,
-                            zoom_inteligente=zoom_inteligente
+                            zoom_inteligente=zoom_inteligente,
+                            font_path=st.session_state.font_path
                         )
                         
                         if video_final:
@@ -1014,7 +1110,11 @@ def main():
                                 st.write(f"**Subtítulos:** {'Activados' if mostrar_sub else 'Desactivados'}")
                                 st.write(f"**Zoom inteligente:** {'Activado' if zoom_inteligente else 'Desactivado'}")
                                 st.write(f"**Palabras por línea:** {palabras_por_linea}")
+                                st.write(f"**Tamaño de letra:** {font_size}")
+                                st.write(f"**Posición Y:** {y_offset}")
                                 st.write(f"**Portada:** {'Sí' if portada_info else 'No'}")
+                                if st.session_state.font_path:
+                                    st.write(f"**Tipografía personalizada:** ✅ Cargada")
                             
                             try:
                                 os.unlink(output_path)
