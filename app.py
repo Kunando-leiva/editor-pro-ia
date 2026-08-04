@@ -334,8 +334,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     progress_bar = st.progress(0)
     status_text = st.empty()
     total = len(datos_edicion)
-    imagen_anterior = None
-    grupo_actual = None
+    grupo_actual = None  # ← Para saber cuándo cambia el grupo
     
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
@@ -359,19 +358,19 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
             
-            # ZOOM INTELIGENTE: SOLO en el PRIMER clip de cada grupo
-            # Usando la misma lógica que editor.py
-            nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
+            # ========================================
+            # ZOOM INTELIGENTE: SOLO cuando CAMBIA DE GRUPO (NUEVA IMAGEN)
+            # ========================================
             grupo_id = d.get('grupo', idx + 1)
             aplicar_zoom = False
             
             if zoom_inteligente:
-                # Solo aplicar zoom si cambia de grupo o es el primer clip
+                # ✅ CORRECTO: Zoom SOLO cuando cambia de grupo
                 if grupo_actual is None or grupo_actual != grupo_id:
                     aplicar_zoom = True
                     grupo_actual = grupo_id
                 else:
-                    aplicar_zoom = False
+                    aplicar_zoom = False  # Mismo grupo, sin zoom
             else:
                 aplicar_zoom = True
             
@@ -381,16 +380,12 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
                 tipo_zoom_clip = d.get('tipo_zoom', tipo_zoom)
                 
-                # ZOOM INVERSO: empieza con zoom y termina en tamaño normal
-                # Igual que en editor.py: "tipo_zoom": "Inverso"
+                # ZOOM INVERSO: empieza con zoom, termina normal
                 if tipo_zoom_clip == "Inverso":
-                    # Zoom de entrada (la imagen empieza con zoom)
                     zoom_actual = zoom_entrada_clip
                 else:
-                    # Zoom normal (la imagen termina con zoom)
                     zoom_actual = 1.0 + (zoom_entrada_clip - 1.0) * 0.5
                 
-                # Aplicar zoom con scipy.ndimage
                 img_zoom = scipy.ndimage.zoom(img_array, (zoom_actual, zoom_actual, 1), order=1)
                 alto_zoom, ancho_zoom = img_zoom.shape[:2]
                 inicio_y = (alto_zoom - alto) // 2
