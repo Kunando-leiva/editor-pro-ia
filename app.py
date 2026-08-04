@@ -336,6 +336,18 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     total = len(datos_edicion)
     grupo_actual = None
     
+    # Mostrar información de grupos para DEBUG
+    st.info(f"📊 Total de clips: {total}")
+    grupos_info = {}
+    for idx, d in enumerate(datos_edicion):
+        g = d.get('grupo', idx + 1)
+        if g not in grupos_info:
+            grupos_info[g] = []
+        grupos_info[g].append(idx)
+    st.caption(f"📊 Grupos: {len(grupos_info)}")
+    for g, indices in grupos_info.items():
+        st.caption(f"  Grupo {g}: clips {[i+1 for i in indices]}")
+    
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
     
@@ -360,26 +372,23 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             
             # ========================================
             # ZOOM INTELIGENTE: SOLO cuando CAMBIA DE GRUPO
-            # IGUAL QUE EN editor.py
             # ========================================
             grupo_id = d.get('grupo', idx + 1)
             aplicar_zoom = False
             
             if zoom_inteligente:
-                # ✅ Zoom SOLO cuando cambia de grupo (nueva imagen)
+                # ✅ Zoom SOLO cuando cambia de grupo
                 if grupo_actual is None or grupo_actual != grupo_id:
                     aplicar_zoom = True
                     grupo_actual = grupo_id
+                    st.caption(f"🔍 Clip {idx+1} → ZOOM (grupo {grupo_id})")
                 else:
-                    aplicar_zoom = False  # Mismo grupo = misma imagen = sin zoom
+                    aplicar_zoom = False
+                    st.caption(f"   Clip {idx+1} → Sin zoom (grupo {grupo_id})")
             else:
                 aplicar_zoom = True
             
             if aplicar_zoom:
-                # Debug: Mostrar qué clip tiene zoom
-                if idx < 3:
-                    st.info(f"🔍 Zoom aplicado en clip #{idx+1} (grupo {grupo_id})")
-                
                 img_array = np.array(img)
                 alto, ancho = img_array.shape[:2]
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
