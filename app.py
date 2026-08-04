@@ -1,7 +1,19 @@
-# app.py - Editor Pro COMPLETO para Móvil (CORREGIDO)
+# app.py - Con importación alternativa para Streamlit Cloud
 import streamlit as st
 import whisper
-from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
+
+# Intentar diferentes formas de importar moviepy
+try:
+    from moviepy import concatenate_videoclips, AudioFileClip, VideoFileClip
+except ImportError:
+    try:
+        from moviepy.editor import concatenate_videoclips, AudioFileClip, VideoFileClip
+    except ImportError:
+        # Para versiones muy antiguas
+        from moviepy.video.compositing.concatenate import concatenate_videoclips
+        from moviepy.audio.io.AudioFileClip import AudioFileClip
+        from moviepy.video.io.VideoFileClip import VideoFileClip
+
 from moviepy.video.VideoClip import VideoClip
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
