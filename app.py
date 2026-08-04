@@ -236,28 +236,18 @@ def cargar_modelo_whisper():
         return whisper.load_model("base")
 
 def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub=True, font_path=None):
-    """Genera video usando FFmpeg directamente (sin MoviePy)"""
+    """Genera video usando FFmpeg (versión simplificada)"""
     
-    # 1. Crear imágenes con subtítulos
+    # Crear imágenes
     temp_images = []
-    progress_bar = st.progress(0)
-    status_text = st.empty()
-    
-    total = len(datos_edicion)
-    
     for idx, d in enumerate(datos_edicion):
-        status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
-        progress_bar.progress((idx + 1) / total)
-        
         if d.get('img') is None or not os.path.exists(d['img']):
             continue
         
-        # Cargar imagen
         img = Image.open(d['img']).convert("RGB")
         img = recortar_para_video(img)
         
-        # Aplicar subtítulos
-        if mostrar_sub:
+        if mostrar_sub and d.get('text'):
             img = aplicar_subtitulos(
                 img, 
                 d['text'], 
@@ -267,59 +257,67 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 font_path
             )
         
-        # Guardar imagen temporal
-        temp_img_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
-        img.save(temp_img_path)
+        temp_path = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
+        img.save(temp_path)
         temp_images.append({
-            'path': temp_img_path,
+            'path': temp_path,
             'duration': d['end'] - d['start']
         })
     
     if not temp_images:
         return False
     
-    # 2. Crear archivo de lista para FFmpeg
+    # Usar el método más simple: generar cada imagen como frame
+    # y usar el filtro de duración
+    
+    # Crear lista de archivos para concat
     list_file = tempfile.NamedTemporaryFile(delete=False, suffix=".txt", mode='w')
     for img in temp_images:
-        # FFmpeg necesita la duración en segundos
         list_file.write(f"file '{img['path']}'\n")
         list_file.write(f"duration {img['duration']}\n")
     list_file.close()
     
-    # 3. Construir comando FFmpeg
-    status_text.text("🎬 Generando video con FFmpeg...")
-    
+    # Comando FFmpeg sin opciones problemáticas
     cmd = [
         "ffmpeg",
         "-f", "concat",
-        "-safe", "0",
         "-i", list_file.name,
+        "-vf", "fps=24",
         "-c:v", "libx264",
         "-pix_fmt", "yuv420p",
-        "-r", "24",
         output_path
     ]
     
-    # Agregar audio si existe
+    # Agregar audio
     if audio_path and os.path.exists(audio_path):
-        cmd.insert(2, "-i")
-        cmd.insert(3, audio_path)
-        cmd.insert(-1, "-c:a")
-        cmd.insert(-1, "aac")
-        cmd.insert(-1, "-shortest")
+        # Primero crear video sin audio
+        cmd_video = [
+            "ffmpeg",
+            "-f", "concat",
+            "-i", list_file.name,
+            "-vf", "fps=24",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            output_path
+        ]
+        
+        subprocess.run(cmd_video, check=True)
+        
+        # Luego agregar audio
+        cmd_audio = [
+            "ffmpeg",
+            "-i", output_path,
+            "-i", audio_path,
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-shortest",
+            output_path + ".temp.mp4"
+        ]
+        subprocess.run(cmd_audio, check=True)
+        os.replace(output_path + ".temp.mp4", output_path)
+    else:
+        subprocess.run(cmd, check=True)
     
-    # Ejecutar FFmpeg
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            st.error(f"❌ Error en FFmpeg: {result.stderr}")
-            return False
-    except Exception as e:
-        st.error(f"❌ Error ejecutando FFmpeg: {e}")
-        return False
-    
-    progress_bar.progress(1.0)
-    status_text.text("✅ ¡Video generado!")
     return True
 
 # ==================== INTERFAZ ====================
