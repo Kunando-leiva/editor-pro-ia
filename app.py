@@ -586,7 +586,7 @@ def mostrar_editor_clips():
                     try:
                         img = Image.open(data['img'])
                         img = recortar_para_video(img)
-                        if mostrar_sub and data['text']:
+                        if st.session_state.get('mostrar_sub', True) and data['text']:
                             img = aplicar_subtitulos(
                                 img, data['text'], 
                                 data.get('font_size', 35),
