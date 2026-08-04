@@ -1,4 +1,4 @@
-# app.py - Editor Pro Móvil con Editor de Subtítulos Manual
+# app.py - Editor Pro Móvil con Portada y Editor Manual
 import streamlit as st
 from faster_whisper import WhisperModel
 from moviepy import *
@@ -32,16 +32,19 @@ st.markdown("""
         font-size: 16px;
     }
     .stButton > button:hover { background-color: #ff6b6b; }
-    /* Hacer las filas de la tabla más grandes para tocar */
     .stTable td, .stTable th {
         font-size: 16px !important;
         padding: 10px !important;
     }
-    /* Botones más grandes en móvil */
     @media (max-width: 768px) {
         .stButton > button { height: 60px; font-size: 18px; }
         .stTextInput > div > input { font-size: 16px; padding: 15px; }
         .stTextArea > div > textarea { font-size: 16px; }
+    }
+    .portada-preview {
+        border-radius: 10px;
+        border: 2px solid #ff4b4b;
+        padding: 10px;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -93,17 +96,67 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
              anchor="mm", align="center", stroke_width=stroke_width//2, stroke_fill="black")
     return imagen_pil
 
+def crear_portada(imagen_path, texto, duracion=1.5, font_size=60):
+    """Crea un clip de portada con texto centrado"""
+    if not imagen_path or not os.path.exists(imagen_path):
+        return None
+    
+    img = Image.open(imagen_path).convert("RGB")
+    img = recortar_para_video(img)
+    img_array = np.array(img)
+    alto, ancho = img_array.shape[:2]
+    
+    def make_frame_portada(t, img_array=img_array, alto=alto, ancho=ancho, texto=texto, font_size=font_size):
+        img_pil = Image.fromarray(img_array)
+        draw = ImageDraw.Draw(img_pil)
+        
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+        except:
+            try:
+                font = ImageFont.truetype("arial.ttf", font_size)
+            except:
+                font = ImageFont.load_default()
+        
+        center_x = ancho // 2
+        text_y = alto // 2
+        stroke_width = 6
+        wrapped_text = textwrap.fill(texto, 15)
+        
+        # Sombra negra
+        draw.text((center_x, text_y), wrapped_text, font=font, fill="black",
+                 anchor="mm", align="center", stroke_width=stroke_width+2, stroke_fill="black")
+        # Texto blanco
+        draw.text((center_x, text_y), wrapped_text, font=font, fill="white",
+                 anchor="mm", align="center", stroke_width=stroke_width, stroke_fill="black")
+        
+        return np.array(img_pil)
+    
+    return VideoClip(make_frame_portada, duration=duracion)
+
 @st.cache_resource
 def cargar_modelo_whisper():
     """Carga el modelo faster-whisper"""
     with st.spinner("🔄 Cargando modelo Whisper..."):
         return WhisperModel("tiny", device="cpu", compute_type="int8")
 
-def crear_video(datos_edicion, audio_path, mostrar_sub=True):
+def crear_video(datos_edicion, audio_path, mostrar_sub=True, portada_info=None):
     clips = []
     total = len(datos_edicion)
     progress_bar = st.progress(0)
     status_text = st.empty()
+    
+    # Agregar portada si existe
+    if portada_info:
+        status_text.text("🎬 Creando portada...")
+        clip_portada = crear_portada(
+            portada_info['imagen'],
+            portada_info['texto'],
+            portada_info['duracion']
+        )
+        if clip_portada:
+            clips.append(clip_portada)
+            st.info("✅ Portada agregada al inicio del video")
     
     for idx, d in enumerate(datos_edicion):
         status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
@@ -133,7 +186,7 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True):
     if not clips:
         return None
     
-    status_text.text("🎬 Renderizando video...")
+    status_text.text("🎬 Uniendo clips...")
     video_final = concatenate_videoclips(clips, method="compose")
     
     if audio_path and os.path.exists(audio_path):
@@ -153,7 +206,7 @@ def main():
     st.title("🎬 Editor Pro - Móvil")
     st.markdown("### 📱 Edita y genera videos desde tu celular")
     
-    # Inicializar estado de sesión para subtítulos
+    # Inicializar estado de sesión
     if 'datos_edicion' not in st.session_state:
         st.session_state.datos_edicion = []
     if 'audio_path' not in st.session_state:
@@ -162,8 +215,12 @@ def main():
         st.session_state.image_paths = []
     if 'texto_original' not in st.session_state:
         st.session_state.texto_original = ""
-    if 'video_generado' not in st.session_state:
-        st.session_state.video_generado = None
+    if 'portada_imagen' not in st.session_state:
+        st.session_state.portada_imagen = None
+    if 'portada_texto' not in st.session_state:
+        st.session_state.portada_texto = "🎬 Video"
+    if 'portada_duracion' not in st.session_state:
+        st.session_state.portada_duracion = 1.5
     
     # Sidebar con configuraciones
     with st.sidebar:
@@ -183,7 +240,7 @@ def main():
                 st.warning("⚠️ Primero analiza el audio")
     
     # Tabs para organizar la interfaz móvil
-    tab1, tab2, tab3 = st.tabs(["📥 Cargar Archivos", "✏️ Editar Subtítulos", "🎥 Generar Video"])
+    tab1, tab2, tab3, tab4 = st.tabs(["📥 Cargar Archivos", "🎬 Portada", "✏️ Editar Subtítulos", "🎥 Generar Video"])
     
     # ====================================================
     # TAB 1: CARGAR ARCHIVOS
@@ -226,7 +283,7 @@ def main():
                             'text': frase,
                             'start': segment.start + (i * tiempo_por_frase),
                             'end': segment.start + ((i + 1) * tiempo_por_frase),
-                            'img': None,  # Se asignará después
+                            'img': None,
                             'font_size': 35,
                             'y_offset': 1050,
                             'edited': False
@@ -269,9 +326,70 @@ def main():
                     st.image(img, caption=f"#{idx+1}", use_container_width=True)
     
     # ====================================================
-    # TAB 2: EDITAR SUBTÍTULOS (MANUAL)
+    # TAB 2: PORTADA
     # ====================================================
     with tab2:
+        st.subheader("🎬 Configuración de Portada")
+        st.caption("Agrega una imagen y texto de portada al inicio de tu video")
+        
+        col1, col2 = st.columns([2, 1])
+        
+        with col1:
+            portada_img = st.file_uploader(
+                "🖼️ Imagen de portada",
+                type=["jpg", "png", "jpeg"],
+                key="portada_uploader"
+            )
+            
+            if portada_img:
+                # Guardar imagen de portada
+                ext = os.path.splitext(portada_img.name)[1]
+                with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp_img:
+                    tmp_img.write(portada_img.getvalue())
+                    st.session_state.portada_imagen = tmp_img.name
+                st.success("✅ Imagen de portada cargada")
+            
+            portada_texto = st.text_input(
+                "📝 Texto de portada",
+                value=st.session_state.portada_texto,
+                placeholder="Escribe el título del video"
+            )
+            st.session_state.portada_texto = portada_texto
+        
+        with col2:
+            portada_duracion = st.slider(
+                "⏱️ Duración (segundos)",
+                min_value=0.5,
+                max_value=5.0,
+                value=st.session_state.portada_duracion,
+                step=0.5
+            )
+            st.session_state.portada_duracion = portada_duracion
+            
+            # Vista previa de la portada
+            if st.session_state.portada_imagen and os.path.exists(st.session_state.portada_imagen):
+                st.markdown("### 👀 Vista previa")
+                try:
+                    img = Image.open(st.session_state.portada_imagen)
+                    img.thumbnail((200, 300))
+                    st.image(img, caption="Imagen de portada", use_container_width=True)
+                    st.caption(f"Texto: '{portada_texto}'")
+                    st.caption(f"Duración: {portada_duracion}s")
+                except:
+                    pass
+        
+        # Botón para activar/desactivar portada
+        st.divider()
+        if st.session_state.portada_imagen:
+            if st.button("✅ Portada activada", use_container_width=True):
+                st.success("La portada se agregará al inicio del video")
+        else:
+            st.warning("⚠️ Carga una imagen para activar la portada")
+    
+    # ====================================================
+    # TAB 3: EDITAR SUBTÍTULOS
+    # ====================================================
+    with tab3:
         st.subheader("✏️ Editor de Subtítulos Manual")
         st.caption("Toca cualquier subtítulo para editarlo")
         
@@ -291,19 +409,16 @@ def main():
             with col_btn2:
                 if st.button("🔄 Resetear a Originales", use_container_width=True):
                     st.warning("⚠️ Esto no se puede deshacer")
-                    # Recargar desde el audio original
                     st.rerun()
             
             st.divider()
             
             # Mostrar cada subtítulo con su editor
             for idx, data in enumerate(st.session_state.datos_edicion):
-                # Crear un contenedor para cada subtítulo
                 with st.container():
                     col1, col2, col3 = st.columns([3, 1, 1])
                     
                     with col1:
-                        # Editor de texto
                         nuevo_texto = st.text_input(
                             f"📝 {idx+1}",
                             value=data['text'],
@@ -315,32 +430,28 @@ def main():
                             data['edited'] = True
                     
                     with col2:
-                        # Tiempo de inicio (solo visual)
                         st.caption(f"⏱️ {data['start']:.1f}s")
                     
                     with col3:
-                        # Tiempo de fin (solo visual)
                         st.caption(f"→ {data['end']:.1f}s")
                     
-                    # Mostrar imagen asignada (mini)
                     if data.get('img') and os.path.exists(data['img']):
                         try:
                             img = Image.open(data['img'])
-                            img.thumbnail((50, 50))
-                            st.image(img, caption="📷", use_container_width=True)
+                            img.thumbnail((40, 40))
+                            st.image(img, use_container_width=True)
                         except:
                             pass
                     
                     st.divider()
             
-            # Mostrar estadísticas
             edited_count = sum(1 for d in st.session_state.datos_edicion if d.get('edited', False))
             st.info(f"📊 {edited_count} de {total} subtítulos editados")
     
     # ====================================================
-    # TAB 3: GENERAR VIDEO
+    # TAB 4: GENERAR VIDEO
     # ====================================================
-    with tab3:
+    with tab4:
         st.subheader("🎥 Generar Video Final")
         
         # Mostrar resumen
@@ -348,7 +459,7 @@ def main():
             total = len(st.session_state.datos_edicion)
             edited = sum(1 for d in st.session_state.datos_edicion if d.get('edited', False))
             
-            col1, col2, col3 = st.columns(3)
+            col1, col2, col3, col4 = st.columns(4)
             with col1:
                 st.metric("📊 Total Clips", total)
             with col2:
@@ -356,6 +467,13 @@ def main():
             with col3:
                 has_images = sum(1 for d in st.session_state.datos_edicion if d.get('img'))
                 st.metric("🖼️ Con Imagen", has_images)
+            with col4:
+                portada_status = "✅" if st.session_state.portada_imagen else "❌"
+                st.metric("🎬 Portada", portada_status)
+            
+            # Info de portada
+            if st.session_state.portada_imagen:
+                st.info(f"🎬 Portada: '{st.session_state.portada_texto}' - {st.session_state.portada_duracion}s")
             
             st.divider()
             
@@ -372,11 +490,21 @@ def main():
                         st.warning(f"⚠️ {len(missing_images)} clips sin imagen. Usando imagen de respaldo.")
                     
                     with st.spinner("🎬 Generando video..."):
-                        # Crear video con los datos editados
+                        # Preparar info de portada
+                        portada_info = None
+                        if st.session_state.portada_imagen and os.path.exists(st.session_state.portada_imagen):
+                            portada_info = {
+                                'imagen': st.session_state.portada_imagen,
+                                'texto': st.session_state.portada_texto,
+                                'duracion': st.session_state.portada_duracion
+                            }
+                        
+                        # Crear video con los datos editados y portada
                         video_final = crear_video(
                             st.session_state.datos_edicion,
                             st.session_state.audio_path,
-                            mostrar_sub=mostrar_sub
+                            mostrar_sub=mostrar_sub,
+                            portada_info=portada_info
                         )
                         
                         if video_final:
