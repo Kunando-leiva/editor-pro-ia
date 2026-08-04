@@ -236,7 +236,7 @@ def cargar_modelo_whisper():
         return whisper.load_model("base")
 
 def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub=True, font_path=None):
-    """Genera video usando FFmpeg (versión simple y segura)"""
+    """Genera video usando FFmpeg (versión con debug)"""
     
     # 1. Crear imágenes en el directorio actual
     temp_images = []
@@ -254,7 +254,12 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         progress_bar.progress((idx + 1) / total)
         
         if d.get('img') is None or not os.path.exists(d['img']):
-            continue
+            st.warning(f"⚠️ Clip {idx+1} sin imagen, usando la primera disponible")
+            # Usar la primera imagen disponible
+            if st.session_state.image_paths:
+                d['img'] = st.session_state.image_paths[0]
+            else:
+                continue
         
         try:
             img = Image.open(d['img']).convert("RGB")
@@ -279,19 +284,26 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             continue
     
     if not temp_images:
+        st.error("❌ No se pudo generar ninguna imagen")
         return False
     
     # 2. Crear archivo de lista
     list_file = os.path.join(temp_dir, "lista.txt")
     with open(list_file, 'w') as f:
         for img_path in temp_images:
-            f.write(f"file '{os.path.basename(img_path)}'\n")
+            # Usar nombre relativo
+            rel_path = os.path.basename(img_path)
+            f.write(f"file '{rel_path}'\n")
             f.write("duration 1.0\n")
     
     # 3. Cambiar al directorio temporal y ejecutar FFmpeg
     original_dir = os.getcwd()
     os.chdir(temp_dir)
     
+    # Mostrar qué archivos hay en el directorio
+    st.info(f"📁 Archivos en temp_frames: {os.listdir('.')}")
+    
+    # Comando FFmpeg SIMPLIFICADO
     cmd = [
         "ffmpeg",
         "-f", "concat",
@@ -304,18 +316,40 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         "output.mp4"
     ]
     
+    # Mostrar comando en pantalla
+    st.info(f"📝 Comando: {' '.join(cmd)}")
+    
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        # Ejecutar con capture_output para ver errores
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        
+        # Mostrar salida
+        if result.stdout:
+            st.text(f"📤 STDOUT: {result.stdout}")
+        if result.stderr:
+            st.text(f"📤 STDERR: {result.stderr}")
+        
         if result.returncode != 0:
-            st.error(f"❌ Error FFmpeg: {result.stderr}")
+            st.error(f"❌ FFmpeg error (código {result.returncode})")
+            st.error(f"❌ Detalle: {result.stderr}")
+            os.chdir(original_dir)
+            return False
+        
+        # Verificar que el archivo se creó
+        if not os.path.exists("output.mp4"):
+            st.error("❌ FFmpeg no creó el archivo output.mp4")
+            st.error(f"📁 Archivos en temp_frames: {os.listdir('.')}")
             os.chdir(original_dir)
             return False
         
         # Mover el video al directorio original
-        shutil.move(os.path.join(temp_dir, "output.mp4"), output_path)
+        shutil.move("output.mp4", output_path)
         
         # Agregar audio si existe
         if audio_path and os.path.exists(audio_path):
+            st.info("🎵 Agregando audio...")
+            os.chdir(original_dir)
+            
             cmd_audio = [
                 "ffmpeg",
                 "-i", output_path,
@@ -326,22 +360,34 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 "-y",
                 output_path + ".temp.mp4"
             ]
+            
             result = subprocess.run(cmd_audio, capture_output=True, text=True)
             if result.returncode != 0:
                 st.error(f"❌ Error al agregar audio: {result.stderr}")
-                os.chdir(original_dir)
                 return False
-            os.replace(output_path + ".temp.mp4", output_path)
-        
-        os.chdir(original_dir)
+            
+            if os.path.exists(output_path + ".temp.mp4"):
+                os.replace(output_path + ".temp.mp4", output_path)
+                st.success("✅ Audio agregado")
+            else:
+                st.warning("⚠️ No se pudo agregar audio, pero el video está listo")
+        else:
+            os.chdir(original_dir)
         
         # Limpiar archivos temporales
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        try:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        except:
+            pass
         
         progress_bar.progress(1.0)
         status_text.text("✅ ¡Video generado!")
         return True
         
+    except subprocess.TimeoutExpired:
+        st.error("❌ FFmpeg se excedió en el tiempo de espera (60 segundos)")
+        os.chdir(original_dir)
+        return False
     except Exception as e:
         st.error(f"❌ Error: {e}")
         os.chdir(original_dir)
