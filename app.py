@@ -1,6 +1,6 @@
-# app.py - Editor Pro para Streamlit (Versión Móvil)
+# app.py - Editor Pro con faster-whisper
 import streamlit as st
-import whisper
+from faster_whisper import WhisperModel
 from moviepy import *
 from moviepy.video.VideoClip import VideoClip
 from PIL import Image, ImageDraw, ImageFont
@@ -21,9 +21,7 @@ st.set_page_config(
 # Estilos personalizados
 st.markdown("""
     <style>
-    .main {
-        background-color: #0e1117;
-    }
+    .main { background-color: #0e1117; }
     .stButton > button {
         width: 100%;
         background-color: #ff4b4b;
@@ -32,28 +30,13 @@ st.markdown("""
         border-radius: 10px;
         height: 50px;
     }
-    .stButton > button:hover {
-        background-color: #ff6b6b;
-    }
-    .success-box {
-        background-color: #1e3a2a;
-        padding: 20px;
-        border-radius: 10px;
-        border-left: 5px solid #00ff00;
-    }
-    .warning-box {
-        background-color: #3a2a1e;
-        padding: 20px;
-        border-radius: 10px;
-        border-left: 5px solid #ffa500;
-    }
+    .stButton > button:hover { background-color: #ff6b6b; }
     </style>
 """, unsafe_allow_html=True)
 
 # ==================== FUNCIONES ====================
 
 def dividir_texto_en_frases(texto, max_palabras=5):
-    """Divide el texto en frases para subtítulos"""
     palabras = texto.split()
     frases = []
     for i in range(0, len(palabras), max_palabras):
@@ -61,18 +44,14 @@ def dividir_texto_en_frases(texto, max_palabras=5):
     return frases
 
 def recortar_para_video(imagen, ancho=768, alto=1230):
-    """Recorta/redimensiona imagen para formato vertical"""
     if imagen is None:
         return None
-    
     img_ancho, img_alto = imagen.size
-    
     if img_ancho != ancho:
         ratio = ancho / img_ancho
         nuevo_alto = int(img_alto * ratio)
         imagen = imagen.resize((ancho, nuevo_alto), Image.Resampling.LANCZOS)
         img_ancho, img_alto = imagen.size
-    
     if img_alto > alto:
         return imagen.crop((0, 0, ancho, alto))
     elif img_alto < alto:
@@ -83,12 +62,9 @@ def recortar_para_video(imagen, ancho=768, alto=1230):
         return imagen
 
 def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_width=4):
-    """Aplica subtítulos a una imagen"""
     if imagen_pil is None:
         return None
-    
     draw = ImageDraw.Draw(imagen_pil)
-    
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
     except:
@@ -96,45 +72,35 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
             font = ImageFont.truetype("arial.ttf", font_size)
         except:
             font = ImageFont.load_default()
-    
     center_x = imagen_pil.width // 2
     text_y = y_offset
     wrapped_text = textwrap.fill(texto, 25)
-    
-    # Sombra negra
     draw.text((center_x, text_y), wrapped_text, font=font, fill="black",
              anchor="mm", align="center", stroke_width=stroke_width, stroke_fill="black")
-    # Texto blanco
     draw.text((center_x, text_y), wrapped_text, font=font, fill="white",
              anchor="mm", align="center", stroke_width=stroke_width//2, stroke_fill="black")
-    
     return imagen_pil
 
 @st.cache_resource
 def cargar_modelo_whisper():
-    """Carga el modelo de Whisper (cacheado)"""
+    """Carga el modelo faster-whisper (más liviano)"""
     with st.spinner("🔄 Cargando modelo Whisper (puede tomar unos minutos la primera vez)..."):
-        return whisper.load_model("base")
+        return WhisperModel("tiny", device="cpu", compute_type="int8")
 
 def crear_video(datos_edicion, audio_path, mostrar_sub=True):
-    """Crea el video final"""
     clips = []
     total = len(datos_edicion)
-    
     progress_bar = st.progress(0)
     status_text = st.empty()
     
     for idx, d in enumerate(datos_edicion):
         status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
         progress_bar.progress((idx + 1) / total)
-        
         if d['img'] is None:
             continue
-            
         img = Image.open(d['img']).convert("RGB")
         img = recortar_para_video(img)
         img_array = np.array(img)
-        
         alto, ancho = img_array.shape[:2]
         duracion_total = d['end'] - d['start']
         texto = d['text']
@@ -167,7 +133,6 @@ def crear_video(datos_edicion, audio_path, mostrar_sub=True):
     
     progress_bar.progress(1.0)
     status_text.text("✅ ¡Video generado!")
-    
     return video_final
 
 # ==================== INTERFAZ ====================
@@ -184,20 +149,9 @@ def main():
         3. 🖼️ **Sube las imágenes**
         4. 🚀 Haz clic en **"GENERAR VIDEO"**
         """)
-        
         st.divider()
-        
-        palabras_por_linea = st.slider(
-            "📝 Palabras por línea",
-            min_value=2,
-            max_value=10,
-            value=5
-        )
-        
-        mostrar_sub = st.toggle(
-            "📝 Mostrar subtítulos",
-            value=True
-        )
+        palabras_por_linea = st.slider("📝 Palabras por línea", min_value=2, max_value=10, value=5)
+        mostrar_sub = st.toggle("📝 Mostrar subtítulos", value=True)
     
     col1, col2 = st.columns([2, 1])
     
@@ -208,13 +162,8 @@ def main():
             height=100,
             placeholder="Ej: 'Había una vez un valiente caballero que...'"
         )
-        
         st.subheader("🎵 Audio")
-        audio_file = st.file_uploader(
-            "Sube tu audio (MP3/WAV)",
-            type=["mp3", "wav"]
-        )
-        
+        audio_file = st.file_uploader("Sube tu audio (MP3/WAV)", type=["mp3", "wav"])
         if audio_file:
             st.audio(audio_file, format="audio/mp3")
     
@@ -225,7 +174,6 @@ def main():
             type=["jpg", "png", "jpeg", "webp"],
             accept_multiple_files=True
         )
-        
         if image_files:
             st.success(f"✅ {len(image_files)} imágenes cargadas")
             cols = st.columns(3)
@@ -241,11 +189,9 @@ def main():
         if not texto_original:
             st.warning("⚠️ Por favor, pega el texto original")
             return
-        
         if not audio_file:
             st.warning("⚠️ Por favor, sube un audio")
             return
-        
         if not image_files:
             st.warning("⚠️ Por favor, sube al menos una imagen")
             return
@@ -266,7 +212,14 @@ def main():
             modelo = cargar_modelo_whisper()
             
             with st.spinner("🎙️ Analizando audio con Whisper..."):
-                result = modelo.transcribe(audio_path)
+                segments, info = modelo.transcribe(audio_path, beam_size=5)
+                result = {"segments": []}
+                for segment in segments:
+                    result["segments"].append({
+                        "start": segment.start,
+                        "end": segment.end,
+                        "text": segment.text
+                    })
             
             datos_edicion = []
             img_index = 0
@@ -289,11 +242,7 @@ def main():
             
             st.info(f"📊 {len(datos_edicion)} clips generados")
             
-            video_final = crear_video(
-                datos_edicion,
-                audio_path,
-                mostrar_sub=mostrar_sub
-            )
+            video_final = crear_video(datos_edicion, audio_path, mostrar_sub=mostrar_sub)
             
             if video_final is None:
                 st.error("❌ Error al crear el video")
@@ -301,7 +250,6 @@ def main():
             
             with st.spinner("💾 Guardando video..."):
                 output_path = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4").name
-                
                 try:
                     video_final.write_videofile(
                         output_path,
