@@ -1,4 +1,4 @@
-# app.py - Editor Pro Móvil con Portada y Editor Manual
+# app.py - Editor Pro Móvil con Portada, Editor Manual y Agrupación de Frases
 import streamlit as st
 from faster_whisper import WhisperModel
 from moviepy import *
@@ -134,6 +134,44 @@ def crear_portada(imagen_path, texto, duracion=1.5, font_size=60):
     
     return VideoClip(make_frame_portada, duration=duracion)
 
+# ==================== FUNCIÓN DE AGRUPACIÓN ====================
+def agrupar_frases(datos_edicion, frases_por_grupo):
+    """Agrupa frases en grupos de N para compartir imagen"""
+    if not datos_edicion:
+        return datos_edicion
+    
+    # Limpiar grupos anteriores
+    for item in datos_edicion:
+        item.pop('grupo', None)
+        item.pop('es_imagen_principal', None)
+    
+    grupos = []
+    grupo_actual = []
+    
+    for idx in range(len(datos_edicion)):
+        if len(grupo_actual) >= frases_por_grupo:
+            grupos.append(grupo_actual.copy())
+            grupo_actual = []
+        grupo_actual.append(idx)
+    
+    if grupo_actual:
+        grupos.append(grupo_actual)
+    
+    # Asignar grupos
+    for grupo_id, grupo in enumerate(grupos):
+        for idx in grupo:
+            datos_edicion[idx]['grupo'] = grupo_id + 1
+            if idx == grupo[0]:
+                datos_edicion[idx]['es_imagen_principal'] = True
+            else:
+                datos_edicion[idx]['es_imagen_principal'] = False
+                # La primera imagen del grupo se asigna a todas
+                primera_img = datos_edicion[grupo[0]].get('img', '')
+                if primera_img:
+                    datos_edicion[idx]['img'] = primera_img
+    
+    return datos_edicion
+
 @st.cache_resource
 def cargar_modelo_whisper():
     """Carga el modelo faster-whisper"""
@@ -221,6 +259,10 @@ def main():
         st.session_state.portada_texto = "🎬 Video"
     if 'portada_duracion' not in st.session_state:
         st.session_state.portada_duracion = 1.5
+    if 'usar_agrupacion' not in st.session_state:
+        st.session_state.usar_agrupacion = True
+    if 'frases_por_grupo' not in st.session_state:
+        st.session_state.frases_por_grupo = 4
     
     # Sidebar con configuraciones
     with st.sidebar:
@@ -290,8 +332,58 @@ def main():
                         })
                         img_index += 1
                 
+                # ✅ AGRUPACIÓN AUTOMÁTICA
+                usar_agrupacion = st.session_state.get('usar_agrupacion', True)
+                if usar_agrupacion and datos_edicion:
+                    frases_por_grupo = st.session_state.get('frases_por_grupo', 4)
+                    datos_edicion = agrupar_frases(datos_edicion, frases_por_grupo)
+                    grupos_count = len(set(item.get('grupo', 0) for item in datos_edicion))
+                    st.success(f"✅ Frases agrupadas automáticamente en {grupos_count} grupos")
+                
                 st.session_state.datos_edicion = datos_edicion
                 st.success(f"✅ Audio procesado: {len(datos_edicion)} clips generados")
+        
+        # ✅ CONTROLES DE AGRUPACIÓN
+        st.divider()
+        st.subheader("📊 Agrupación de Frases")
+        st.caption("Agrupa frases para que compartan la misma imagen")
+        
+        col_ag1, col_ag2, col_ag3 = st.columns(3)
+        with col_ag1:
+            usar_agrupacion = st.checkbox(
+                "Agrupar frases",
+                value=st.session_state.get('usar_agrupacion', True),
+                key="usar_agrupacion"
+            )
+        with col_ag2:
+            frases_por_grupo = st.number_input(
+                "Frases por grupo",
+                min_value=2,
+                max_value=20,
+                value=st.session_state.get('frases_por_grupo', 4),
+                step=1,
+                key="frases_por_grupo"
+            )
+        with col_ag3:
+            if st.button("🔄 Agrupar Ahora", use_container_width=True):
+                if st.session_state.datos_edicion:
+                    st.session_state.datos_edicion = agrupar_frases(
+                        st.session_state.datos_edicion,
+                        frases_por_grupo
+                    )
+                    grupos_count = len(set(item.get('grupo', 0) for item in st.session_state.datos_edicion))
+                    st.success(f"✅ {len(st.session_state.datos_edicion)} frases agrupadas en {grupos_count} grupos")
+                    st.rerun()
+                else:
+                    st.warning("⚠️ Primero analiza el audio")
+        
+        # Mostrar estadísticas de grupos
+        if st.session_state.datos_edicion:
+            grupos = set(item.get('grupo', 0) for item in st.session_state.datos_edicion)
+            if len(grupos) > 1:
+                st.info(f"📊 **{len(grupos)} grupos** | {len(st.session_state.datos_edicion)} frases totales")
+            elif len(grupos) == 1:
+                st.info(f"📊 **1 grupo** | {len(st.session_state.datos_edicion)} frases totales")
         
         st.subheader("🖼️ Imágenes")
         image_files = st.file_uploader(
@@ -399,6 +491,14 @@ def main():
             # Mostrar subtítulos en forma de lista editable
             total = len(st.session_state.datos_edicion)
             
+            # Mostrar estadísticas de grupos
+            grupos = set(item.get('grupo', 0) for item in st.session_state.datos_edicion)
+            col_info1, col_info2 = st.columns(2)
+            with col_info1:
+                st.info(f"📊 {len(grupos)} grupos de frases")
+            with col_info2:
+                st.info(f"📝 {total} frases totales")
+            
             # Botón para aplicar cambios a todos
             col_btn1, col_btn2 = st.columns(2)
             with col_btn1:
@@ -416,7 +516,7 @@ def main():
             # Mostrar cada subtítulo con su editor
             for idx, data in enumerate(st.session_state.datos_edicion):
                 with st.container():
-                    col1, col2, col3 = st.columns([3, 1, 1])
+                    col1, col2, col3, col4 = st.columns([3, 1, 1, 1])
                     
                     with col1:
                         nuevo_texto = st.text_input(
@@ -430,11 +530,16 @@ def main():
                             data['edited'] = True
                     
                     with col2:
-                        st.caption(f"⏱️ {data['start']:.1f}s")
+                        grupo = data.get('grupo', '-')
+                        st.caption(f"📊 G{grupo}")
                     
                     with col3:
+                        st.caption(f"⏱️ {data['start']:.1f}s")
+                    
+                    with col4:
                         st.caption(f"→ {data['end']:.1f}s")
                     
+                    # Mostrar miniatura de imagen si existe
                     if data.get('img') and os.path.exists(data['img']):
                         try:
                             img = Image.open(data['img'])
@@ -454,20 +559,23 @@ def main():
     with tab4:
         st.subheader("🎥 Generar Video Final")
         
-        # Mostrar resumen
+        # Mostrar resumen con grupos
         if st.session_state.datos_edicion:
             total = len(st.session_state.datos_edicion)
             edited = sum(1 for d in st.session_state.datos_edicion if d.get('edited', False))
+            grupos = len(set(item.get('grupo', 0) for item in st.session_state.datos_edicion))
             
-            col1, col2, col3, col4 = st.columns(4)
+            col1, col2, col3, col4, col5 = st.columns(5)
             with col1:
-                st.metric("📊 Total Clips", total)
+                st.metric("📊 Clips", total)
             with col2:
                 st.metric("✏️ Editados", edited)
             with col3:
                 has_images = sum(1 for d in st.session_state.datos_edicion if d.get('img'))
                 st.metric("🖼️ Con Imagen", has_images)
             with col4:
+                st.metric("📂 Grupos", grupos)
+            with col5:
                 portada_status = "✅" if st.session_state.portada_imagen else "❌"
                 st.metric("🎬 Portada", portada_status)
             
