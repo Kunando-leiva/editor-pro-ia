@@ -1,4 +1,4 @@
-# app.py - Versión con flujo reorganizado (igual que editor.py)
+# app.py - Versión MEJORADA (Selector compacto + Zoom por grupo)
 import streamlit as st
 import whisper
 from PIL import Image, ImageDraw, ImageFont
@@ -51,6 +51,36 @@ st.markdown("""
     .clip-card:hover {
         background-color: #2d2d2d;
     }
+    /* Selector de imágenes compacto */
+    .image-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 5px;
+        padding: 5px;
+    }
+    .image-item {
+        border-radius: 8px;
+        padding: 3px;
+        background-color: #2d2d2d;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .image-item:hover {
+        background-color: #ff4b4b;
+        transform: scale(1.05);
+    }
+    .image-item img {
+        border-radius: 5px;
+        width: 100%;
+        aspect-ratio: 9/16;
+        object-fit: cover;
+    }
+    .image-item .label {
+        font-size: 10px;
+        color: #bdc3c7;
+        margin-top: 2px;
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -88,14 +118,12 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
     draw = ImageDraw.Draw(imagen_pil)
     font = None
     
-    # 1. Fuente personalizada
     if font_path and os.path.exists(font_path):
         try:
             font = ImageFont.truetype(font_path, font_size)
         except:
             font = None
     
-    # 2. Comic Sans del repositorio
     if font is None:
         rutas = ["fonts/comic.ttf", "comic.ttf"]
         for ruta in rutas:
@@ -106,7 +134,6 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
             except:
                 continue
     
-    # 3. Fuentes del sistema
     if font is None:
         fuentes = [
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -121,7 +148,6 @@ def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_wi
             except:
                 continue
     
-    # 4. Fallback
     if font is None:
         font = ImageFont.load_default()
     
@@ -309,6 +335,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     status_text = st.empty()
     total = len(datos_edicion)
     imagen_anterior = None
+    grupo_actual = None
     
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
@@ -332,16 +359,20 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
             
-            # Zoom inteligente
+            # ZOOM INTELIGENTE: SOLO en el PRIMER clip de cada grupo
             nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
+            grupo_id = d.get('grupo', idx + 1)
             aplicar_zoom = False
             
             if zoom_inteligente:
-                if imagen_anterior is None or imagen_anterior != nombre_imagen_actual:
+                # Solo aplicar zoom si cambia de grupo o es el primer clip
+                if grupo_actual is None or grupo_actual != grupo_id:
                     aplicar_zoom = True
+                    grupo_actual = grupo_id
+                else:
+                    aplicar_zoom = False
             else:
                 aplicar_zoom = True
-            imagen_anterior = nombre_imagen_actual
             
             if aplicar_zoom:
                 img_array = np.array(img)
@@ -438,10 +469,10 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         os.chdir(original_dir)
         return False
 
-# ==================== FUNCIÓN PARA EDITAR CLIPS ====================
+# ==================== EDITOR DE CLIPS MEJORADO ====================
 
 def mostrar_editor_clips():
-    """Muestra la tabla de clips con opciones de edición (igual que editor.py)"""
+    """Muestra la tabla de clips con selector de imágenes compacto"""
     
     if not st.session_state.datos_edicion:
         st.info("👆 Primero analiza el audio en 'Cargar'")
@@ -465,27 +496,24 @@ def mostrar_editor_clips():
     
     st.divider()
     
-    # Mostrar cada clip con sus opciones de edición
+    # Mostrar cada clip
     for idx, data in enumerate(st.session_state.datos_edicion):
         with st.container():
-            st.markdown(f"### 🎬 Clip #{idx+1}")
-            
-            # Información del clip
-            col_info1, col_info2, col_info3 = st.columns(3)
-            with col_info1:
-                st.caption(f"⏱️ {data['start']:.1f}s → {data['end']:.1f}s")
-            with col_info2:
+            # Cabecera del clip
+            col_header1, col_header2, col_header3 = st.columns([2, 1, 1])
+            with col_header1:
                 grupo = data.get('grupo', 'Sin grupo')
-                st.caption(f"📊 Grupo: {grupo}")
-            with col_info3:
+                st.markdown(f"**🎬 Clip #{idx+1}** | 📊 Grupo {grupo}")
+            with col_header2:
+                st.caption(f"⏱️ {data['start']:.1f}s → {data['end']:.1f}s")
+            with col_header3:
                 if data.get('edited', False):
                     st.caption("✏️ Editado")
             
             # Columnas de edición
-            col1, col2, col3, col4, col5 = st.columns([2, 1, 1, 1, 1.5])
+            col1, col2, col3, col4, col5 = st.columns([2, 0.8, 0.8, 0.8, 1])
             
             with col1:
-                # Editar texto
                 nuevo_texto = st.text_input(
                     "📝 Texto",
                     value=data['text'],
@@ -497,9 +525,8 @@ def mostrar_editor_clips():
                     data['edited'] = True
             
             with col2:
-                # Editar tamaño de fuente
                 nuevo_font = st.number_input(
-                    "🔤 Tamaño",
+                    "🔤",
                     value=data.get('font_size', 35),
                     min_value=20,
                     max_value=80,
@@ -511,9 +538,8 @@ def mostrar_editor_clips():
                     data['edited'] = True
             
             with col3:
-                # Editar posición Y
                 nuevo_y = st.number_input(
-                    "📐 Posición Y",
+                    "📐",
                     value=data.get('y_offset', 1050),
                     min_value=500,
                     max_value=1200,
@@ -525,9 +551,8 @@ def mostrar_editor_clips():
                     data['edited'] = True
             
             with col4:
-                # Editar zoom
                 nuevo_zoom = st.number_input(
-                    "🎯 Zoom",
+                    "🎯",
                     value=data.get('zoom_entrada', 1.08),
                     min_value=1.01,
                     max_value=1.20,
@@ -540,48 +565,63 @@ def mostrar_editor_clips():
                     data['edited'] = True
             
             with col5:
-                # CAMBIAR IMAGEN (igual que en editor.py)
-                st.caption("🖼️ Imagen actual")
+                # Mostrar imagen actual (mini)
                 if data.get('img') and os.path.exists(data['img']):
                     try:
                         img = Image.open(data['img'])
-                        img.thumbnail((80, 80))
+                        img.thumbnail((60, 80))
                         st.image(img, use_container_width=True)
                     except:
-                        st.caption("❌ No disponible")
+                        pass
                 
-                # Botón para cambiar imagen
-                if st.button(f"📷 Cambiar imagen #{idx+1}", key=f"cambiar_img_{idx}", use_container_width=True):
+                # Botón para cambiar imagen (más pequeño)
+                if st.button(f"📷", key=f"cambiar_img_{idx}", use_container_width=True):
                     st.session_state.cambiar_imagen_idx = idx
-                    st.info(f"📷 Selecciona una imagen para el clip #{idx+1}")
+                    st.session_state.mostrar_selector = True
             
-            # Si se seleccionó cambiar imagen para este clip
-            if st.session_state.get('cambiar_imagen_idx') == idx:
-                st.caption("🖼️ Selecciona una imagen de la lista:")
+            # SELECTOR DE IMÁGENES COMPACTO (se cierra automáticamente)
+            if st.session_state.get('cambiar_imagen_idx') == idx and st.session_state.get('mostrar_selector', False):
+                st.caption("🖼️ Toca una imagen para asignarla:")
                 
-                # Mostrar imágenes disponibles
                 if st.session_state.image_paths:
+                    # Grid compacto de imágenes (4 columnas)
                     cols = st.columns(4)
-                    for i, img_path in enumerate(st.session_state.image_paths[:8]):
+                    for i, img_path in enumerate(st.session_state.image_paths[:12]):
                         with cols[i % 4]:
                             try:
                                 img = Image.open(img_path)
-                                img.thumbnail((100, 100))
-                                st.image(img, caption=f"Imagen {i+1}", use_container_width=True)
-                                if st.button(f"Usar #{i+1}", key=f"usar_img_{idx}_{i}"):
+                                img.thumbnail((80, 100))
+                                st.image(img, use_container_width=True)
+                                # Botón pequeño
+                                if st.button(f"#{i+1}", key=f"usar_img_{idx}_{i}", use_container_width=True):
                                     data['img'] = img_path
                                     data['nombre_imagen'] = os.path.basename(img_path)
                                     data['edited'] = True
+                                    # CERRAR SELECTOR AUTOMÁTICAMENTE
                                     st.session_state.cambiar_imagen_idx = None
+                                    st.session_state.mostrar_selector = False
                                     st.success(f"✅ Imagen {i+1} asignada al clip #{idx+1}")
                                     st.rerun()
                             except:
                                 pass
+                    
+                    if len(st.session_state.image_paths) > 12:
+                        st.caption(f"... y {len(st.session_state.image_paths) - 12} más")
+                    
+                    # Botón para cerrar el selector
+                    if st.button("❌ Cerrar selector", key=f"cerrar_selector_{idx}"):
+                        st.session_state.cambiar_imagen_idx = None
+                        st.session_state.mostrar_selector = False
+                        st.rerun()
                 else:
-                    st.warning("⚠️ No hay imágenes cargadas. Carga imágenes en la pestaña 'Cargar'")
+                    st.warning("⚠️ No hay imágenes cargadas")
+                    if st.button("❌ Cerrar", key=f"cerrar_no_img_{idx}"):
+                        st.session_state.cambiar_imagen_idx = None
+                        st.session_state.mostrar_selector = False
+                        st.rerun()
             
-            # Mostrar la imagen actual en grande (opcional)
-            with st.expander(f"👁️ Vista previa del clip #{idx+1}"):
+            # Vista previa del clip (opcional)
+            with st.expander(f"👁️ Vista previa", expanded=False):
                 if data.get('img') and os.path.exists(data['img']):
                     try:
                         img = Image.open(data['img'])
@@ -594,7 +634,7 @@ def mostrar_editor_clips():
                                 data.get('stroke_width', 4),
                                 st.session_state.font_path
                             )
-                        img.thumbnail((300, 500))
+                        img.thumbnail((200, 300))
                         st.image(img, use_container_width=True)
                         st.caption(f"📝 {data['text']}")
                     except:
@@ -633,6 +673,8 @@ def main():
         st.session_state.font_path = None
     if 'cambiar_imagen_idx' not in st.session_state:
         st.session_state.cambiar_imagen_idx = None
+    if 'mostrar_selector' not in st.session_state:
+        st.session_state.mostrar_selector = False
     
     # ====================================================
     # SIDEBAR - CONFIGURACIONES
@@ -657,6 +699,7 @@ def main():
         st.divider()
         
         st.subheader("🎥 Zoom Inteligente")
+        st.caption("⚠️ El zoom solo se aplica al PRIMER clip de cada grupo")
         st.session_state.zoom_inteligente = st.toggle("Activar zoom", value=True)
         st.session_state.zoom_entrada = st.slider("Intensidad del zoom", min_value=1.01, max_value=1.20, value=1.08, step=0.01)
         st.session_state.duracion_zoom = st.slider("Duración zoom (s)", min_value=0.1, max_value=1.0, value=0.3, step=0.1)
@@ -787,9 +830,7 @@ def main():
                         
                         st.session_state.datos_edicion = datos_edicion
                         st.success(f"✅ Audio procesado: {len(datos_edicion)} clips generados")
-                        
-                        # Ir a la pestaña de edición
-                        st.info("👉 Ahora ve a la pestaña '✏️ Editar Clips' para ver y modificar cada clip")
+                        st.info("👉 Ve a '✏️ Editar Clips' para revisar y modificar cada clip")
             
             with col2:
                 if st.button("🚀 PROCESO COMPLETO", use_container_width=True):
@@ -831,14 +872,12 @@ def main():
                             
                             st.session_state.datos_edicion = datos_edicion
                             
-                            # Corregir ortografía
                             for data in st.session_state.datos_edicion:
                                 texto_corregido = corregir_ortografia_texto(data['text'], st.session_state.texto_original)
                                 if texto_corregido != data['text']:
                                     data['text'] = texto_corregido
                                     data['edited'] = True
                             
-                            # Agrupar
                             grupos = []
                             grupo_actual = []
                             for idx, data in enumerate(st.session_state.datos_edicion):
@@ -857,7 +896,6 @@ def main():
                                     st.session_state.datos_edicion[idx]['img'] = primera_img
                                     st.session_state.datos_edicion[idx]['nombre_imagen'] = primera_nombre
                             
-                            # Generar prompts
                             prompts = []
                             for grupo_id, grupo in enumerate(grupos):
                                 frases_grupo = [st.session_state.datos_edicion[idx]['text'] for idx in grupo]
@@ -882,13 +920,12 @@ def main():
                             st.info("👉 Ve a '✏️ Editar Clips' para revisar y modificar")
     
     # ====================================================
-    # TAB 2: EDITAR CLIPS (TABLA COMPLETA como editor.py)
+    # TAB 2: EDITAR CLIPS
     # ====================================================
     with tab2:
         st.subheader("✏️ Editar Clips Individualmente")
-        st.caption("Aquí puedes modificar texto, tamaño, posición, zoom y CAMBIAR LA IMAGEN de cada clip")
+        st.caption("📝 Edita texto, tamaño, posición, zoom y cambia la imagen de cada clip")
         
-        # MOSTRAR EL EDITOR COMPLETO
         mostrar_editor_clips()
     
     # ====================================================
