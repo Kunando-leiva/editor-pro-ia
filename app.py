@@ -1,4 +1,4 @@
-# app.py - Versión COMPLETA CORREGIDA
+# app.py - Versión COMPLETA para móvil (TODAS las funciones de editor.py)
 import streamlit as st
 import whisper
 from PIL import Image, ImageDraw, ImageFont
@@ -72,33 +72,71 @@ def recortar_para_video(imagen, ancho=768, alto=1230):
         return imagen
 
 def aplicar_subtitulos(imagen_pil, texto, font_size=35, y_offset=1050, stroke_width=4, font_path=None):
+    """Aplica subtítulos a una imagen con tipografía personalizada"""
     if imagen_pil is None or not texto:
         return imagen_pil
     
     draw = ImageDraw.Draw(imagen_pil)
+    font = None
     
-    try:
-        if font_path and os.path.exists(font_path):
+    # 1. Intentar con fuente personalizada (subida por usuario)
+    if font_path and os.path.exists(font_path):
+        try:
             font = ImageFont.truetype(font_path, font_size)
-        else:
+            st.session_state.font_cargada = True
+        except:
+            font = None
+    
+    # 2. Buscar fuentes en el repositorio (comic.ttf)
+    if font is None:
+        rutas_repositorio = [
+            "fonts/comic.ttf",
+            "comic.ttf",
+            "fonts/Comic_Sans.ttf",
+            "Comic_Sans.ttf"
+        ]
+        for ruta in rutas_repositorio:
             try:
-                font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+                if os.path.exists(ruta):
+                    font = ImageFont.truetype(ruta, font_size)
+                    st.session_state.font_cargada = True
+                    break
             except:
-                try:
-                    font = ImageFont.truetype("arial.ttf", font_size)
-                except:
-                    font = ImageFont.load_default()
-    except:
+                continue
+    
+    # 3. Fuentes del sistema Linux (similares a Comic Sans)
+    if font is None:
+        fuentes_sistema = [
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSerifBold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/ttf-dejavu/DejaVuSans.ttf"
+        ]
+        for fuente in fuentes_sistema:
+            try:
+                if os.path.exists(fuente):
+                    font = ImageFont.truetype(fuente, font_size)
+                    break
+            except:
+                continue
+    
+    # 4. Fallback final
+    if font is None:
         font = ImageFont.load_default()
     
     center_x = imagen_pil.width // 2
     text_y = y_offset
     wrapped_text = textwrap.fill(texto, 25)
     
+    # Sombra negra
     draw.text((center_x, text_y), wrapped_text, font=font, fill="black",
              anchor="mm", align="center", stroke_width=stroke_width, stroke_fill="black")
+    # Texto blanco
     draw.text((center_x, text_y), wrapped_text, font=font, fill="white",
              anchor="mm", align="center", stroke_width=stroke_width//2, stroke_fill="black")
+    
     return imagen_pil
 
 def extraer_tema_principal(texto):
@@ -241,19 +279,32 @@ def crear_portada(imagen_path, texto, duracion=1.5, font_size=60, font_path=None
     
     draw = ImageDraw.Draw(img)
     
-    try:
-        if font_path and os.path.exists(font_path):
+    # Intentar cargar la fuente para la portada
+    font = None
+    if font_path and os.path.exists(font_path):
+        try:
             font = ImageFont.truetype(font_path, font_size)
-        else:
+        except:
+            font = None
+    
+    if font is None:
+        rutas_repositorio = ["fonts/comic.ttf", "comic.ttf"]
+        for ruta in rutas_repositorio:
             try:
-                font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVu-Sans-Bold.ttf", font_size)
+                if os.path.exists(ruta):
+                    font = ImageFont.truetype(ruta, font_size)
+                    break
             except:
-                try:
-                    font = ImageFont.truetype("arial.ttf", font_size)
-                except:
-                    font = ImageFont.load_default()
-    except:
-        font = ImageFont.load_default()
+                continue
+    
+    if font is None:
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", font_size)
+        except:
+            try:
+                font = ImageFont.truetype("arial.ttf", font_size)
+            except:
+                font = ImageFont.load_default()
     
     center_x = img.width // 2
     text_y = img.height // 2
@@ -287,6 +338,21 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
     temp_dir = "temp_frames"
     os.makedirs(temp_dir, exist_ok=True)
     
+    # Mostrar configuración para debug
+    st.info(f"📝 Configuración: Tamaño={font_size}, Posición Y={y_offset}, Borde={stroke_width}")
+    if font_path and os.path.exists(font_path):
+        st.success(f"✅ Tipografía cargada: {os.path.basename(font_path)}")
+    else:
+        # Verificar si existe comic.ttf en el repositorio
+        if os.path.exists("comic.ttf"):
+            st.success("✅ Tipografía Comic Sans encontrada en el repositorio")
+            font_path = "comic.ttf"
+        elif os.path.exists("fonts/comic.ttf"):
+            st.success("✅ Tipografía Comic Sans encontrada en fonts/")
+            font_path = "fonts/comic.ttf"
+        else:
+            st.warning("⚠️ Usando tipografía por defecto (sube un .ttf para personalizar)")
+    
     for idx, d in enumerate(datos_edicion):
         status_text.text(f"🔄 Procesando clip {idx+1}/{total}")
         progress_bar.progress((idx + 1) / total)
@@ -297,31 +363,36 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
             else:
                 continue
         
-        nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
-        aplicar_zoom = False
+        # Obtener valores del clip
+        clip_font_size = d.get('font_size', font_size)
+        clip_y_offset = d.get('y_offset', y_offset)
+        clip_stroke_width = d.get('stroke_width', stroke_width)
+        clip_texto = d['text']
         
-        if zoom_inteligente:
-            if imagen_anterior is None or imagen_anterior != nombre_imagen_actual:
-                aplicar_zoom = True
-        else:
-            aplicar_zoom = True
-        imagen_anterior = nombre_imagen_actual
+        # Debug primer clip
+        if idx == 0:
+            st.info(f"📝 Clip 1: Tamaño={clip_font_size}, Y={clip_y_offset}, Borde={clip_stroke_width}")
         
         try:
             img = Image.open(d['img']).convert("RGB")
             img = recortar_para_video(img)
             
-            clip_font_size = d.get('font_size', font_size)
-            clip_y_offset = d.get('y_offset', y_offset)
-            clip_stroke_width = d.get('stroke_width', stroke_width)
-            clip_texto = d['text']
+            # Zoom inteligente
+            nombre_imagen_actual = d.get('nombre_imagen', os.path.basename(d['img']))
+            aplicar_zoom = False
+            
+            if zoom_inteligente:
+                if imagen_anterior is None or imagen_anterior != nombre_imagen_actual:
+                    aplicar_zoom = True
+            else:
+                aplicar_zoom = True
+            imagen_anterior = nombre_imagen_actual
             
             if aplicar_zoom:
                 img_array = np.array(img)
                 alto, ancho = img_array.shape[:2]
                 
                 duracion_clip = d['end'] - d['start']
-                duracion_zoom_clip = min(d.get('duracion_zoom', duracion_zoom), duracion_clip * 0.5)
                 zoom_entrada_clip = d.get('zoom_entrada', zoom_entrada)
                 tipo_zoom_clip = d.get('tipo_zoom', tipo_zoom)
                 
@@ -337,7 +408,8 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                 img_recortada = img_zoom[inicio_y:inicio_y+alto, inicio_x:inicio_x+ancho]
                 img = Image.fromarray(img_recortada.astype('uint8'))
             
-            if mostrar_sub and clip_texto:
+            # Aplicar subtítulos
+            if mostrar_sub and clip_texto and clip_texto.strip():
                 img = aplicar_subtitulos(
                     img, 
                     clip_texto, 
@@ -347,6 +419,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
                     font_path
                 )
             
+            # Guardar imagen
             temp_path = os.path.join(temp_dir, f"frame_{idx:04d}.png")
             img.save(temp_path)
             
@@ -367,6 +440,7 @@ def generar_video_con_ffmpeg(datos_edicion, audio_path, output_path, mostrar_sub
         st.error("❌ No se pudo generar ninguna imagen")
         return False
     
+    # Crear archivo de lista
     list_file = os.path.join(temp_dir, "lista.txt")
     with open(list_file, 'w') as f:
         for img_data in temp_images:
@@ -464,11 +538,13 @@ def main():
         st.session_state.prompts_generados = []
     if 'font_path' not in st.session_state:
         st.session_state.font_path = None
+    if 'font_cargada' not in st.session_state:
+        st.session_state.font_cargada = False
     if 'procesando' not in st.session_state:
         st.session_state.procesando = False
     
     # ====================================================
-    # SIDEBAR - GUARDAR CONFIGURACIONES EN SESSION STATE
+    # SIDEBAR - CONFIGURACIONES
     # ====================================================
     with st.sidebar:
         st.header("⚙️ Configuraciones")
@@ -480,7 +556,18 @@ def main():
             with tempfile.NamedTemporaryFile(delete=False, suffix=".ttf") as tmp_font:
                 tmp_font.write(font_file.getvalue())
                 st.session_state.font_path = tmp_font.name
+                st.session_state.font_cargada = True
                 st.success("✅ Tipografía cargada")
+        elif st.session_state.font_path and os.path.exists(st.session_state.font_path):
+            st.success("✅ Tipografía cargada")
+        elif os.path.exists("comic.ttf") or os.path.exists("fonts/comic.ttf"):
+            st.success("✅ Tipografía Comic Sans encontrada")
+            if os.path.exists("comic.ttf"):
+                st.session_state.font_path = "comic.ttf"
+            else:
+                st.session_state.font_path = "fonts/comic.ttf"
+        else:
+            st.info("💡 Sube un archivo .ttf para personalizar la tipografía")
         
         st.session_state.palabras_por_linea = st.slider("Palabras por línea", min_value=2, max_value=10, value=5)
         st.session_state.mostrar_sub = st.toggle("Mostrar subtítulos", value=True)
@@ -658,7 +745,7 @@ def main():
         st.divider()
         
         st.subheader("🚀 PROCESO COMPLETO AUTOMÁTICO")
-        st.caption("Ejecuta TODO el proceso en un solo clic")
+        st.caption("Ejecuta TODO el proceso en un solo clic (igual que en editor.py)")
         
         if st.button("🚀 INICIAR PROCESO COMPLETO", type="primary", use_container_width=True):
             if not st.session_state.audio_path:
@@ -701,12 +788,14 @@ def main():
                     
                     st.session_state.datos_edicion = datos_edicion
                     
+                    # Corregir ortografía
                     for data in st.session_state.datos_edicion:
                         texto_corregido = corregir_ortografia_texto(data['text'], st.session_state.texto_original)
                         if texto_corregido != data['text']:
                             data['text'] = texto_corregido
                             data['edited'] = True
                     
+                    # Agrupar frases
                     grupos = []
                     grupo_actual = []
                     for idx, data in enumerate(st.session_state.datos_edicion):
@@ -717,14 +806,21 @@ def main():
                     if grupo_actual:
                         grupos.append(grupo_actual)
                     
+                    # Asignar imágenes a grupos (LA IMAGEN DEL PRIMER CLIP SE REPITE EN EL GRUPO)
                     for grupo_id, grupo in enumerate(grupos):
+                        primera_img = st.session_state.datos_edicion[grupo[0]]['img']
+                        primera_nombre = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen', os.path.basename(primera_img) if primera_img else None)
+                        
                         for idx in grupo:
                             st.session_state.datos_edicion[idx]['grupo'] = grupo_id + 1
-                            if idx != grupo[0]:
-                                primera_img = st.session_state.datos_edicion[grupo[0]]['img']
-                                st.session_state.datos_edicion[idx]['img'] = primera_img
-                                st.session_state.datos_edicion[idx]['nombre_imagen'] = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen')
+                            st.session_state.datos_edicion[idx]['img'] = primera_img
+                            st.session_state.datos_edicion[idx]['nombre_imagen'] = primera_nombre
+                            if idx == grupo[0]:
+                                st.session_state.datos_edicion[idx]['es_imagen_principal'] = True
+                            else:
+                                st.session_state.datos_edicion[idx]['es_imagen_principal'] = False
                     
+                    # Generar prompts
                     prompts = []
                     for grupo_id, grupo in enumerate(grupos):
                         frases_grupo = [st.session_state.datos_edicion[idx]['text'] for idx in grupo]
@@ -975,7 +1071,7 @@ def main():
             st.info(f"📊 {edited_count} de {total} subtítulos editados")
     
     # ====================================================
-    # TAB 5: AGRUPAR
+    # TAB 5: AGRUPAR (CORREGIDO)
     # ====================================================
     with tab5:
         st.subheader("📊 Agrupación de Frases")
@@ -994,6 +1090,7 @@ def main():
                     grupos = []
                     grupo_actual = []
                     
+                    # Crear grupos
                     for idx, data in enumerate(st.session_state.datos_edicion):
                         if len(grupo_actual) >= grupos_input:
                             grupos.append(grupo_actual.copy())
@@ -1003,33 +1100,43 @@ def main():
                     if grupo_actual:
                         grupos.append(grupo_actual)
                     
+                    # Asignar imágenes: TODOS los clips del grupo usan la IMAGEN DEL PRIMERO
                     for grupo_id, grupo in enumerate(grupos):
+                        primera_img = st.session_state.datos_edicion[grupo[0]]['img']
+                        primera_nombre = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen', os.path.basename(primera_img) if primera_img else None)
+                        
                         for idx in grupo:
                             st.session_state.datos_edicion[idx]['grupo'] = grupo_id + 1
+                            # ASIGNAR LA MISMA IMAGEN A TODOS LOS CLIPS DEL GRUPO
+                            st.session_state.datos_edicion[idx]['img'] = primera_img
+                            st.session_state.datos_edicion[idx]['nombre_imagen'] = primera_nombre
                             if idx == grupo[0]:
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = True
                             else:
                                 st.session_state.datos_edicion[idx]['es_imagen_principal'] = False
-                                primera_img = st.session_state.datos_edicion[grupo[0]]['img']
-                                st.session_state.datos_edicion[idx]['img'] = primera_img
-                                st.session_state.datos_edicion[idx]['nombre_imagen'] = st.session_state.datos_edicion[grupo[0]].get('nombre_imagen')
                     
                     st.success(f"✅ {len(st.session_state.datos_edicion)} frases agrupadas en {len(grupos)} grupos")
+                    st.info(f"📸 Cada grupo comparte la imagen del primer clip (como en editor.py)")
+                    st.rerun()
             
+            # Mostrar grupos con su imagen
             grupos_mostrar = {}
             for idx, data in enumerate(st.session_state.datos_edicion):
                 grupo_id = data.get('grupo', idx + 1)
                 if grupo_id not in grupos_mostrar:
                     grupos_mostrar[grupo_id] = []
-                grupos_mostrar[grupo_id].append(data['text'])
+                grupos_mostrar[grupo_id].append({
+                    'text': data['text'],
+                    'img': data.get('nombre_imagen', 'Sin imagen')
+                })
             
-            for grupo_id, frases in grupos_mostrar.items():
-                with st.expander(f"📊 Grupo {grupo_id} - {len(frases)} frases"):
-                    for i, frase in enumerate(frases, 1):
-                        st.caption(f"{i}. {frase}")
+            for grupo_id, items in grupos_mostrar.items():
+                with st.expander(f"📊 Grupo {grupo_id} - {len(items)} frases"):
+                    for i, item in enumerate(items, 1):
+                        st.caption(f"{i}. {item['text']} (📷 {item['img']})")
     
     # ====================================================
-    # TAB 6: GENERAR VIDEO (CORREGIDO)
+    # TAB 6: GENERAR VIDEO
     # ====================================================
     with tab6:
         st.subheader("🎥 Generar Video Final")
@@ -1129,6 +1236,9 @@ def main():
                                         nuevo_item['end'] = data['start'] + ((i + 1) * tiempo_por_chunk)
                                         nuevo_item['img'] = data['img']
                                         nuevo_item['nombre_imagen'] = data.get('nombre_imagen')
+                                        # Mantener la imagen del grupo
+                                        if data.get('grupo') is not None:
+                                            nuevo_item['grupo'] = data['grupo']
                                         datos_finales.append(nuevo_item)
                             
                             success = generar_video_con_ffmpeg(
@@ -1171,6 +1281,10 @@ def main():
                                     st.write(f"**Tamaño de letra:** {font_size}")
                                     st.write(f"**Posición Y:** {y_offset}")
                                     st.write(f"**Portada:** {'Sí' if portada_data else 'No'}")
+                                    if st.session_state.font_cargada or (st.session_state.font_path and os.path.exists(st.session_state.font_path)):
+                                        st.write(f"**Tipografía personalizada:** ✅ Cargada")
+                                    elif os.path.exists("comic.ttf") or os.path.exists("fonts/comic.ttf"):
+                                        st.write(f"**Tipografía:** Comic Sans (repositorio)")
                             else:
                                 st.error("❌ Error al generar el video")
                         except Exception as e:
