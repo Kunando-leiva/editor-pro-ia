@@ -7,9 +7,13 @@ from PIL import Image, ImageDraw, ImageFont, ImageTk
 import numpy as np
 import whisper
 import textwrap
-from moviepy import concatenate_videoclips, AudioFileClip, CompositeVideoClip
-from moviepy.video.VideoClip import VideoClip
-from moviepy.video.io.VideoFileClip import VideoFileClip
+# ===== MOVIEPY IMPORTACIONES CORREGIDAS =====
+from moviepy.video.compositing.concatenate import concatenate_videoclips
+from moviepy.audio.io.AudioFileClip import AudioFileClip
+from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
+from moviepy.video.VideoClip import VideoClip  # Esta ruta es correcta en 1.0.3
+from moviepy.video.io.VideoFileClip import VideoFileClip  # Esta ya estaba bien
+# ============================================
 import scipy.ndimage
 import threading
 import json
@@ -2308,20 +2312,21 @@ if __name__ == "__main__":
     app = EditorApp()
     app.mainloop()
 === ESTRUCTURA ===
-total 318
-drwxr-xr-x 1 Soledad 197121      0 ago.  4 11:21 ./
-drwxr-xr-x 1 Soledad 197121      0 jul. 29 19:55 ../
-drwxr-xr-x 1 Soledad 197121      0 ago.  4 11:57 .git/
+total 334
+drwxr-xr-x 1 Soledad 197121      0 ago.  4 12:47 ./
+drwxr-xr-x 1 Soledad 197121      0 ago.  9 14:13 ../
+drwxr-xr-x 1 Soledad 197121      0 ago.  4 20:33 .git/
 -rw-r--r-- 1 Soledad 197121    563 ago.  4 09:59 .gitignore
 drwxr-xr-x 1 Soledad 197121      0 ago.  3 21:27 .venv/
--rw-r--r-- 1 Soledad 197121  41515 ago.  4 11:57 app.py
--rw-r--r-- 1 Soledad 197121 106519 jul. 30 19:30 editor.py
+-rw-r--r-- 1 Soledad 197121  59536 ago.  4 20:33 app.py
+-rw-r--r-- 1 Soledad 197121 106802 ago. 10 22:21 editor.py
+drwxr-xr-x 1 Soledad 197121      0 ago.  4 12:47 fonts/
 -rw-r--r-- 1 Soledad 197121     53 jul. 17 00:18 gemini_api_key.txt
-drwxr-xr-x 1 Soledad 197121      0 ago.  4 08:40 imagenes_generadas/
+drwxr-xr-x 1 Soledad 197121      0 ago. 10 22:22 imagenes_generadas/
 -rw-r--r-- 1 Soledad 197121   1234 ago.  3 21:42 Licencia
--rw-r--r-- 1 Soledad 197121     24 ago.  4 11:41 packages.txt
+-rw-r--r-- 1 Soledad 197121     24 ago.  4 14:25 packages.txt
 drwxr-xr-x 1 Soledad 197121      0 jul. 18 18:54 prompts_exportados/
--rw-r--r-- 1 Soledad 197121 106586 ago.  4 12:17 proyecto_completo.txt
+-rw-r--r-- 1 Soledad 197121 106869 ago. 10 22:28 proyecto_completo.txt
 -rw-r--r-- 1 Soledad 197121    550 ago.  3 21:41 README.md
--rw-r--r-- 1 Soledad 197121    107 ago.  4 11:40 requirements.txt
+-rw-r--r-- 1 Soledad 197121    122 ago.  4 14:25 requirements.txt
 -rw-r--r-- 1 Soledad 197121    126 ago.  4 11:17 setup.bat
